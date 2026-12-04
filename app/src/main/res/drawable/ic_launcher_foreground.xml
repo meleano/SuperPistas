@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Orange Hot-Wheels/Trackmania stylized racing loop & speed chevron -->
+    <path
+        android:fillColor="#FF5A1F"
+        android:pathData="M24,74 C24,42 46,24 68,28 C82,31 86,44 76,55 C67,65 50,64 46,54 C43,47 50,39 60,40 C67,41 70,47 64,52 L72,58 C84,48 79,32 63,31 C45,30 32,45 34,68 L24,74 Z" />
+    <path
+        android:fillColor="#00E5FF"
+        android:pathData="M34,76 L78,76 L86,66 L44,66 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M48,74 L74,74 L78,68 L52,68 Z" />
+</vector>
