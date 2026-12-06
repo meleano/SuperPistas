@@ -184,8 +184,28 @@ RacingHud::Layout RacingHud::computeLayout(float vw, float vh, SteerMode mode, b
     L.edClear   = edRight(92.0f);
     L.edUndo    = edRight(104.0f);
 
-    L.edZoomIn  = {vw - padX - 58.0f, 220.0f, 58.0f, 56.0f};
-    L.edZoomOut = {vw - padX - 58.0f, 288.0f, 58.0f, 56.0f};
+    // Left 4-way 3D camera D-pad (X lateral + Y elevation) + central re-center button
+    float dpX = 22.0f;
+    float dpY = 216.0f;
+    float dpSz = 52.0f;
+    float dpGap = 5.0f;
+    L.edCamUp     = {dpX + dpSz + dpGap,            dpY,                      dpSz, dpSz};
+    L.edCamLeft   = {dpX,                           dpY + dpSz + dpGap,       dpSz, dpSz};
+    L.edCamCenter = {dpX + dpSz + dpGap,            dpY + dpSz + dpGap,       dpSz, dpSz};
+    L.edCamRight  = {dpX + (dpSz + dpGap) * 2.0f,   dpY + dpSz + dpGap,       dpSz, dpSz};
+    L.edCamDown   = {dpX + dpSz + dpGap,            dpY + (dpSz + dpGap)*2.0f, dpSz, dpSz};
+
+    // Right 3D Depth (forward/back) + Zoom (+/-) + Full-Track Overview (TODO)
+    float rColW = 58.0f;
+    float rColH = 52.0f;
+    float rColGap = 8.0f;
+    float rZoomX = vw - 22.0f - rColW;
+    float rDepthX = rZoomX - rColGap - rColW;
+    L.edDepthFwd  = {rDepthX, 216.0f, rColW, rColH};
+    L.edDepthBack = {rDepthX, 276.0f, rColW, rColH};
+    L.edZoomIn    = {rZoomX,  216.0f, rColW, rColH};
+    L.edZoomOut   = {rZoomX,  276.0f, rColW, rColH};
+    L.edOverview  = {rDepthX, 336.0f, rColW * 2.0f + rColGap, 44.0f};
 
     // Bottom 2-row Tactile Piece Palette (symmetric 8 + 8 = 16 pieces)
     float palPad = 24.0f;
@@ -235,26 +255,48 @@ DriveInput RacingHud::evaluateInput(const InputState& raw, float virtW, float vi
     }
 
     // ========================================================================
-    // MODE B: TACTILE SNAP LEVEL EDITOR
+    // MODE B: TACTILE SNAP LEVEL EDITOR (with 3D Camera D-pad, Depth, Zoom & Pinch)
     // ========================================================================
     if (mode == AppMode::Editor) {
-        bool orbitFound = false;
+        edUpHeld_ = false;
+        edDownHeld_ = false;
+        edLeftHeld_ = raw.keyLeft;
+        edRightHeld_ = raw.keyRight;
+        edDepthFwdHeld_ = raw.keyGas;
+        edDepthBackHeld_ = raw.keyBrake;
+        edZoomInHeld_ = false;
+        edZoomOutHeld_ = false;
+
+        auto isNavControl = [&](float vx, float vy) -> bool {
+            return L.edCamUp.contains(vx, vy) || L.edCamDown.contains(vx, vy) ||
+                   L.edCamLeft.contains(vx, vy) || L.edCamRight.contains(vx, vy) ||
+                   L.edCamCenter.contains(vx, vy) || L.edDepthFwd.contains(vx, vy) ||
+                   L.edDepthBack.contains(vx, vy) || L.edZoomIn.contains(vx, vy) ||
+                   L.edZoomOut.contains(vx, vy) || L.edOverview.contains(vx, vy);
+        };
+
+        // Collect free viewport pointers (for 1-finger orbit or 2-finger pinch + pan)
+        int vpIds[2] = {-1, -1};
+        float vpX[2] = {0, 0};
+        float vpY[2] = {0, 0};
+        int vpCount = 0;
+
         for (const auto& p : raw.pointers) {
             if (!p.active) continue;
             float vx = p.x * virtW;
             float vy = p.y * virtH;
 
             if (p.justPressed) {
-                if (L.edBack.contains(vx, vy))    { out.openTrackSelectPressed = true; return out; }
-                if (L.edTest.contains(vx, vy))    { out.editorTestPressed = true; return out; }
-                if (L.edSave.contains(vx, vy))    { out.editorSavePressed = true; return out; }
-                if (L.edCircuit.contains(vx, vy)) { out.editorCloseCircuitPressed = true; return out; }
-                if (L.edShare.contains(vx, vy))   { out.editorSharePressed = true; return out; }
-                if (L.edImport.contains(vx, vy))  { out.editorImportPressed = true; return out; }
-                if (L.edClear.contains(vx, vy))   { out.editorClearPressed = true; return out; }
-                if (L.edUndo.contains(vx, vy))    { out.editorUndoPressed = true; return out; }
-                if (L.edZoomIn.contains(vx, vy))  { out.editorZoomInPressed = true; return out; }
-                if (L.edZoomOut.contains(vx, vy)) { out.editorZoomOutPressed = true; return out; }
+                if (L.edBack.contains(vx, vy))      { out.openTrackSelectPressed = true; return out; }
+                if (L.edTest.contains(vx, vy))      { out.editorTestPressed = true; return out; }
+                if (L.edSave.contains(vx, vy))      { out.editorSavePressed = true; return out; }
+                if (L.edCircuit.contains(vx, vy))   { out.editorCloseCircuitPressed = true; return out; }
+                if (L.edShare.contains(vx, vy))     { out.editorSharePressed = true; return out; }
+                if (L.edImport.contains(vx, vy))    { out.editorImportPressed = true; return out; }
+                if (L.edClear.contains(vx, vy))     { out.editorClearPressed = true; return out; }
+                if (L.edUndo.contains(vx, vy))      { out.editorUndoPressed = true; return out; }
+                if (L.edCamCenter.contains(vx, vy)) { out.editorCenterPressed = true; return out; }
+                if (L.edOverview.contains(vx, vy))  { out.editorOverviewPressed = true; return out; }
 
                 bool hitPalette = false;
                 for (int i = 0; i < kPieceBtnCount; ++i) {
@@ -265,23 +307,62 @@ DriveInput RacingHud::evaluateInput(const InputState& raw, float virtW, float vi
                     }
                 }
                 if (hitPalette) return out;
+            }
 
-                // Start 1-finger 3D viewport orbit drag
-                if (vy > 78.0f && vy < L.edPaletteTopY && orbitPointerId_ < 0) {
-                    orbitPointerId_ = p.id;
-                    prevOrbitX_ = vx;
-                    prevOrbitY_ = vy;
-                    orbitFound = true;
-                }
-            } else if (p.id == orbitPointerId_) {
-                out.editorOrbitDeltaX = vx - prevOrbitX_;
-                out.editorOrbitDeltaY = vy - prevOrbitY_;
-                prevOrbitX_ = vx;
-                prevOrbitY_ = vy;
-                orbitFound = true;
+            // Continuous held 3D navigation buttons (D-pad X/Y + Depth + Zoom)
+            if (L.edCamUp.contains(vx, vy))     { edUpHeld_ = true; continue; }
+            if (L.edCamDown.contains(vx, vy))   { edDownHeld_ = true; continue; }
+            if (L.edCamLeft.contains(vx, vy))   { edLeftHeld_ = true; continue; }
+            if (L.edCamRight.contains(vx, vy))  { edRightHeld_ = true; continue; }
+            if (L.edDepthFwd.contains(vx, vy))  { edDepthFwdHeld_ = true; continue; }
+            if (L.edDepthBack.contains(vx, vy)) { edDepthBackHeld_ = true; continue; }
+            if (L.edZoomIn.contains(vx, vy))    { edZoomInHeld_ = true; continue; }
+            if (L.edZoomOut.contains(vx, vy))   { edZoomOutHeld_ = true; continue; }
+
+            if (vy > 76.0f && vy < L.edPaletteTopY && !isNavControl(vx, vy) && vpCount < 2) {
+                vpIds[vpCount] = p.id;
+                vpX[vpCount] = vx;
+                vpY[vpCount] = vy;
+                ++vpCount;
             }
         }
-        if (!orbitFound) orbitPointerId_ = -1;
+
+        out.editorMoveX     = (edRightHeld_ ? 1.0f : 0.0f) - (edLeftHeld_ ? 1.0f : 0.0f);
+        out.editorMoveY     = (edUpHeld_ ? 1.0f : 0.0f) - (edDownHeld_ ? 1.0f : 0.0f);
+        out.editorMoveDepth = (edDepthFwdHeld_ ? 1.0f : 0.0f) - (edDepthBackHeld_ ? 1.0f : 0.0f);
+        out.editorZoomHold  = (edZoomInHeld_ ? 1.0f : 0.0f) - (edZoomOutHeld_ ? 1.0f : 0.0f);
+
+        if (vpCount == 2) {
+            // 2-finger pinch-to-zoom + 2-finger screen pan!
+            float dx = vpX[1] - vpX[0];
+            float dy = vpY[1] - vpY[0];
+            float dist = std::sqrt(dx * dx + dy * dy);
+            float midX = 0.5f * (vpX[0] + vpX[1]);
+            float midY = 0.5f * (vpY[0] + vpY[1]);
+            if (pinchPointerId_ == vpIds[1] && orbitPointerId_ == vpIds[0]) {
+                out.editorPinchDelta = dist - prevPinchDist_;
+                out.editorPanDeltaX  = midX - prevPinchMidX_;
+                out.editorPanDeltaY  = midY - prevPinchMidY_;
+            }
+            orbitPointerId_ = vpIds[0];
+            pinchPointerId_ = vpIds[1];
+            prevPinchDist_  = dist;
+            prevPinchMidX_  = midX;
+            prevPinchMidY_  = midY;
+        } else if (vpCount == 1) {
+            pinchPointerId_ = -1;
+            if (orbitPointerId_ == vpIds[0]) {
+                out.editorOrbitDeltaX = vpX[0] - prevOrbitX_;
+                out.editorOrbitDeltaY = vpY[0] - prevOrbitY_;
+            }
+            orbitPointerId_ = vpIds[0];
+            prevOrbitX_ = vpX[0];
+            prevOrbitY_ = vpY[0];
+        } else {
+            orbitPointerId_ = -1;
+            pinchPointerId_ = -1;
+        }
+
         if (raw.hwPauseToggle) out.openTrackSelectPressed = true;
         return out;
     }
@@ -551,11 +632,40 @@ void RacingHud::render(UiRenderer& ui, const RaceHudState& st) const {
             ui.drawText(st.editorToastText, vw * 0.5f, 94.0f, 2.1f, white, true);
         }
 
-        // Zoom buttons on right edge + subtle gesture hint
-        drawBtn(L.edZoomIn,  "+", panelDark, accentCyan, 3.2f);
-        drawBtn(L.edZoomOut, "-", panelDark, accentCyan, 3.2f);
-        ui.drawText("ARRASTRA PARA ROTAR CAMARA  -  TOCA PIEZAS PARA ENCAJAR",
-                    vw * 0.5f, L.edPaletteTopY - 22.0f, 1.7f, {0.90f, 0.95f, 1.0f, 0.85f}, true);
+        // Left-side 3D Camera Navigation D-Pad (4 arrows for X/Y + Center)
+        auto drawArrowBtn = [&](const Rect& r, bool held, int dir) {
+            Vec4 bg = held ? Vec4{0.10f, 0.44f, 0.58f, 0.92f} : panelDark;
+            Vec4 bd = held ? white : accentCyan;
+            ui.drawChamferRect(r.x, r.y, r.w, r.h, 9.0f, bg);
+            ui.drawRectOutline(r.x, r.y, r.w, r.h, held ? 2.8f : 1.8f, bd);
+            float mx = r.x + r.w * 0.5f;
+            float my = r.y + r.h * 0.5f;
+            Vec4 tc = held ? white : accentCyan;
+            if (dir == 0)      ui.drawTriangle({mx, my - 12.0f}, {mx - 12.0f, my + 9.0f}, {mx + 12.0f, my + 9.0f}, tc);   // Up
+            else if (dir == 1) ui.drawTriangle({mx, my + 12.0f}, {mx + 12.0f, my - 9.0f}, {mx - 12.0f, my - 9.0f}, tc);   // Down
+            else if (dir == 2) ui.drawTriangle({mx - 12.0f, my}, {mx + 9.0f, my - 12.0f}, {mx + 9.0f, my + 12.0f}, tc);   // Left
+            else if (dir == 3) ui.drawTriangle({mx + 12.0f, my}, {mx - 9.0f, my + 12.0f}, {mx - 9.0f, my - 12.0f}, tc);   // Right
+        };
+
+        ui.drawText("CAMARA X/Y", L.edCamUp.x + L.edCamUp.w * 0.5f, L.edCamUp.y - 20.0f, 1.4f, {0.75f, 0.92f, 1.0f, 0.85f}, true);
+        drawArrowBtn(L.edCamUp,    edUpHeld_,    0);
+        drawArrowBtn(L.edCamDown,  edDownHeld_,  1);
+        drawArrowBtn(L.edCamLeft,  edLeftHeld_,  2);
+        drawArrowBtn(L.edCamRight, edRightHeld_, 3);
+        drawBtn(L.edCamCenter, "C", {0.10f, 0.22f, 0.34f, 0.88f}, accentOrange, 2.2f);
+
+        // Right-side 3D Depth (forward/back) + Zoom (+/-) + Full-Track Overview (TODO)
+        ui.drawText("PROF", L.edDepthFwd.x + L.edDepthFwd.w * 0.5f, L.edDepthFwd.y - 20.0f, 1.4f, {1.0f, 0.78f, 0.45f, 0.9f}, true);
+        ui.drawText("ZOOM", L.edZoomIn.x + L.edZoomIn.w * 0.5f,     L.edZoomIn.y - 20.0f,   1.4f, {0.75f, 0.92f, 1.0f, 0.85f}, true);
+
+        drawBtn(L.edDepthFwd,  "AVZ", edDepthFwdHeld_ ? Vec4{0.72f, 0.32f, 0.08f, 0.95f} : panelDark, accentOrange, 1.85f);
+        drawBtn(L.edDepthBack, "RET", edDepthBackHeld_ ? Vec4{0.72f, 0.32f, 0.08f, 0.95f} : panelDark, accentOrange, 1.85f);
+        drawBtn(L.edZoomIn,    "+",   edZoomInHeld_ ? Vec4{0.10f, 0.44f, 0.58f, 0.95f} : panelDark, accentCyan, 3.0f);
+        drawBtn(L.edZoomOut,   "-",   edZoomOutHeld_ ? Vec4{0.10f, 0.44f, 0.58f, 0.95f} : panelDark, accentCyan, 3.0f);
+        drawBtn(L.edOverview,  "VER TODO", {0.08f, 0.24f, 0.34f, 0.90f}, accentGreen, 1.65f);
+
+        ui.drawText("1 DEDO: ROTAR  -  2 DEDOS: ZOOM/MOVER  -  FLECHAS + PROF: CAMARA 3D",
+                    vw * 0.5f, L.edPaletteTopY - 22.0f, 1.55f, {0.90f, 0.95f, 1.0f, 0.85f}, true);
 
         // Bottom 2-row Tactile Piece Palette backdrop
         ui.drawRect(0.0f, L.edPaletteTopY, vw, vh - L.edPaletteTopY, {0.03f, 0.06f, 0.11f, 0.84f});

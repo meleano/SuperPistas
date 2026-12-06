@@ -43,6 +43,8 @@ public:
 
     const Vec3& endPos() const { return endPos_; }
     const Vec3& endForward() const { return endForward_; }
+    const Vec3& boundsCenter() const { return boundsCenter_; }
+    float boundsRadius() const { return boundsRadius_; }
 
 private:
     Mesh asphaltMesh_;
@@ -68,6 +70,8 @@ private:
 
     Vec3 endPos_{0, 6, 100};
     Vec3 endForward_{0, 0, -1};
+    Vec3 boundsCenter_{0, 6, 100};
+    float boundsRadius_ = 60.0f;
 };
 
 } // namespace sp

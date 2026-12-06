@@ -1272,10 +1272,18 @@ void Track::buildTrack(int trackIndex, const std::vector<EditorPieceType>* custo
         medalTimes_ = {estSec * 0.90f, estSec * 1.05f, estSec * 1.25f, estSec * 1.60f};
     }
 
-    // Store active snap end cursor for Editor camera & glowing snap preview arrow
+    // Store active snap end cursor & bounding sphere for Editor 3D camera navigation / overview
     if (!cur.nodes.empty()) {
         endPos_ = cur.nodes.back().pos;
         endForward_ = cur.nodes.back().forward;
+        Vec3 mn = cur.nodes.front().pos;
+        Vec3 mx = cur.nodes.front().pos;
+        for (const auto& n : cur.nodes) {
+            mn = minVec(mn, n.pos);
+            mx = maxVec(mx, n.pos);
+        }
+        boundsCenter_ = (mn + mx) * 0.5f;
+        boundsRadius_ = std::max(45.0f, length(mx - mn) * 0.55f);
     }
 
     // ------------------------------------------------------------------------

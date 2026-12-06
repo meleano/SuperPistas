@@ -407,6 +407,7 @@ void GameEngine::enterEditor() {
     paused_ = false;
     currentTrackIdx_ = Track::kCustomTrackIdx;
     rebuildEditorTrack();
+    edCamFreeMove_ = false;
     edCamFocus_ = track_.endPos();
     edOrbitDist_ = 56.0f;
     edOrbitPitch_ = 0.52f;
@@ -692,17 +693,20 @@ void GameEngine::tickFrame() {
                 customPieces_.push_back(static_cast<EditorPieceType>(drive.editorAddPiece));
                 invalidateCustomValidation();
                 rebuildEditorTrack();
+                edCamFreeMove_ = false;
                 triggerHaptic(14, 95);
             }
         } else if (drive.editorUndoPressed && !customPieces_.empty()) {
             customPieces_.pop_back();
             invalidateCustomValidation();
             rebuildEditorTrack();
+            edCamFreeMove_ = false;
             triggerHaptic(12, 70);
         } else if (drive.editorClearPressed) {
             customPieces_.clear();
             invalidateCustomValidation();
             rebuildEditorTrack();
+            edCamFreeMove_ = false;
             triggerHaptic(18, 120);
         } else if (drive.editorCloseCircuitPressed) {
             if (closurePlan_.alreadyClosed) {
@@ -715,6 +719,11 @@ void GameEngine::tickFrame() {
                 invalidateCustomValidation();
                 rebuildEditorTrack();
                 saveCustomTrackToDisk();
+                // Frame the newly closed circuit from an elevated overview so the player sees the whole loop!
+                edCamFreeMove_ = true;
+                edCamFocus_ = track_.boundsCenter();
+                edOrbitDist_ = clampf(track_.boundsRadius() * 1.65f, 75.0f, 260.0f);
+                edOrbitPitch_ = 0.85f;
                 showEditorToast("CIRCUITO CERRADO (3 VUELTAS)!");
                 triggerHaptic(26, 200);
             } else {
@@ -734,6 +743,8 @@ void GameEngine::tickFrame() {
             std::string clip = readClipCb_ ? readClipCb_() : "";
             if (!importCustomTrackCode(clip)) {
                 showEditorToast("PORTAPAPELES SIN CODIGO SP1:");
+            } else {
+                edCamFreeMove_ = false;
             }
             triggerHaptic(18, 130);
         } else if (drive.editorTestPressed) {
@@ -747,11 +758,63 @@ void GameEngine::tickFrame() {
             triggerHaptic(22, 160);
         }
 
-        if (drive.editorZoomInPressed)  edOrbitDist_ = clampf(edOrbitDist_ - 14.0f, 22.0f, 160.0f);
-        if (drive.editorZoomOutPressed) edOrbitDist_ = clampf(edOrbitDist_ + 14.0f, 22.0f, 160.0f);
+        // 3D Editor Camera Navigation:
+        // - Center (C): snap back to active snap end
+        // - Overview (VER TODO): elevated bird's-eye framing entire circuit
+        // - 4-way D-pad (X/Y) + Depth (AVZ/RET) + 2-finger Pan: free 3D focus translation
+        // - Zoom (+/-) + 2-finger Pinch: smooth orbit distance [18..280m]
+        // - 1-finger drag: orbit yaw/pitch
+        if (drive.editorCenterPressed) {
+            edCamFreeMove_ = false;
+            edOrbitDist_ = 56.0f;
+            edOrbitPitch_ = 0.52f;
+            triggerHaptic(10, 60);
+        } else if (drive.editorOverviewPressed) {
+            edCamFreeMove_ = true;
+            edCamFocus_ = track_.boundsCenter();
+            edOrbitDist_ = clampf(track_.boundsRadius() * 1.65f, 75.0f, 260.0f);
+            edOrbitPitch_ = 0.88f;
+            triggerHaptic(12, 80);
+        }
+
+        float zoomRate = clampf(edOrbitDist_ * 1.10f, 38.0f, 180.0f);
+        if (std::fabs(drive.editorZoomHold) > 0.01f) {
+            edOrbitDist_ = clampf(edOrbitDist_ - drive.editorZoomHold * zoomRate * frameDt, 18.0f, 280.0f);
+        }
+        if (std::fabs(drive.editorPinchDelta) > 0.01f) {
+            edOrbitDist_ = clampf(edOrbitDist_ - drive.editorPinchDelta * (edOrbitDist_ * 0.0045f), 18.0f, 280.0f);
+        }
+
         edOrbitYaw_   -= drive.editorOrbitDeltaX * 0.0065f;
-        edOrbitPitch_ = clampf(edOrbitPitch_ + drive.editorOrbitDeltaY * 0.0055f, 0.14f, 1.32f);
-        edCamFocus_   = lerp(edCamFocus_, track_.endPos(), saturate(frameDt * 7.5f));
+        edOrbitPitch_ = clampf(edOrbitPitch_ + drive.editorOrbitDeltaY * 0.0055f, 0.08f, 1.42f);
+
+        // Camera-aligned horizontal basis for intuitive 3D screen + depth navigation
+        Vec3 camFwdHoriz{-std::sin(edOrbitYaw_), 0.0f, -std::cos(edOrbitYaw_)};
+        Vec3 camRight{std::cos(edOrbitYaw_), 0.0f, -std::sin(edOrbitYaw_)};
+        float moveSpeed = clampf(edOrbitDist_ * 1.15f, 32.0f, 165.0f);
+
+        bool manualMove = (std::fabs(drive.editorMoveX) > 0.01f) ||
+                          (std::fabs(drive.editorMoveY) > 0.01f) ||
+                          (std::fabs(drive.editorMoveDepth) > 0.01f) ||
+                          (std::fabs(drive.editorPanDeltaX) > 0.01f) ||
+                          (std::fabs(drive.editorPanDeltaY) > 0.01f);
+        if (manualMove) {
+            edCamFreeMove_ = true;
+            edCamFocus_ += camRight * (drive.editorMoveX * moveSpeed * frameDt);
+            edCamFocus_ += camFwdHoriz * (drive.editorMoveDepth * moveSpeed * frameDt);
+            edCamFocus_.y += drive.editorMoveY * (moveSpeed * 0.65f) * frameDt;
+
+            // 2-finger screen pan (dragging right pulls the world right -> moves focus left)
+            float panScale = edOrbitDist_ * 0.0022f;
+            edCamFocus_ -= camRight * (drive.editorPanDeltaX * panScale);
+            edCamFocus_ += camFwdHoriz * (drive.editorPanDeltaY * panScale);
+
+            edCamFocus_.x = clampf(edCamFocus_.x, -360.0f, 360.0f);
+            edCamFocus_.y = clampf(edCamFocus_.y, 2.0f, 130.0f);
+            edCamFocus_.z = clampf(edCamFocus_.z, -360.0f, 360.0f);
+        } else if (!edCamFreeMove_) {
+            edCamFocus_ = lerp(edCamFocus_, track_.endPos(), saturate(frameDt * 7.5f));
+        }
     } else if (mode_ == AppMode::Racing) {
         if (drive.pauseTogglePressed && !raceFinished_) {
             setPaused(!paused_);

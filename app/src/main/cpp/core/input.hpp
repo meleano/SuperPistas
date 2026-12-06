@@ -67,8 +67,15 @@ struct DriveInput {
     bool editorImportPressed = false;
     bool editorCloseCircuitPressed = false;
     bool editorTestPressed = false;
-    bool editorZoomInPressed = false;
-    bool editorZoomOutPressed = false;
+    bool editorCenterPressed = false;
+    bool editorOverviewPressed = false;
+    float editorMoveX = 0.0f;      // [-1..+1] screen-left / screen-right
+    float editorMoveY = 0.0f;      // [-1..+1] down / up elevation
+    float editorMoveDepth = 0.0f;  // [-1..+1] backward / forward camera depth
+    float editorZoomHold = 0.0f;   // [-1..+1] zoom out / zoom in hold
+    float editorPinchDelta = 0.0f; // 2-finger pinch zoom delta in virtual px
+    float editorPanDeltaX = 0.0f;  // 2-finger viewport pan X
+    float editorPanDeltaY = 0.0f;  // 2-finger viewport pan Y
     float editorOrbitDeltaX = 0.0f;
     float editorOrbitDeltaY = 0.0f;
 };

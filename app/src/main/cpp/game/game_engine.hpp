@@ -109,6 +109,7 @@ private:
     bool customValidated_ = false;
     float customAuthorSec_ = 0.0f;
     Vec3 edCamFocus_{0, 6, 95};
+    bool edCamFreeMove_ = false;
     float edOrbitYaw_ = 0.55f;
     float edOrbitPitch_ = 0.55f;
     float edOrbitDist_ = 54.0f;

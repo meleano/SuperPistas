@@ -101,7 +101,8 @@ private:
 
         // Level Editor overlay
         Rect edUndo, edClear, edImport, edShare, edCircuit, edSave, edTest, edBack;
-        Rect edZoomIn, edZoomOut;
+        Rect edCamUp, edCamDown, edCamLeft, edCamRight, edCamCenter;
+        Rect edDepthFwd, edDepthBack, edZoomIn, edZoomOut, edOverview;
         std::array<Rect, kPieceBtnCount> edPieces;
         float edPaletteTopY = 540.0f;
     };
@@ -113,10 +114,24 @@ private:
     bool brakeHeld_ = false;
     bool gasHeld_ = false;
 
-    // 1-finger editor orbit drag tracking
+    // Editor 3D camera navigation button held states (for live highlight)
+    bool edUpHeld_ = false;
+    bool edDownHeld_ = false;
+    bool edLeftHeld_ = false;
+    bool edRightHeld_ = false;
+    bool edDepthFwdHeld_ = false;
+    bool edDepthBackHeld_ = false;
+    bool edZoomInHeld_ = false;
+    bool edZoomOutHeld_ = false;
+
+    // 1-finger orbit & 2-finger pinch/pan tracking in Editor 3D viewport
     int32_t orbitPointerId_ = -1;
+    int32_t pinchPointerId_ = -1;
     float prevOrbitX_ = 0.0f;
     float prevOrbitY_ = 0.0f;
+    float prevPinchDist_ = 0.0f;
+    float prevPinchMidX_ = 0.0f;
+    float prevPinchMidY_ = 0.0f;
 };
 
 } // namespace sp
