@@ -65,6 +65,7 @@ struct DriveInput {
     bool editorSavePressed = false;
     bool editorSharePressed = false;
     bool editorImportPressed = false;
+    bool editorCloseCircuitPressed = false;
     bool editorTestPressed = false;
     bool editorZoomInPressed = false;
     bool editorZoomOutPressed = false;

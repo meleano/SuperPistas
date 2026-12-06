@@ -13,8 +13,8 @@ Juego de carreras arcade de precisión para Android inspirado en **Trackmania** 
   - Sintetizador estéreo nativo (motor por RPM/marchas, viento, chirrido de drift y efectos de turbo, checkpoint, meta, aterrizaje e impacto) con recuperación automática ante desconexión de ruta de audio.
 - **10 circuitos (progresión completa)**:
   - `01 TUTORIAL 1 - CURVAS`, `02 TUTORIAL 2 - TURBO`, `03 ESTADIO SOL 01`, `04 SERPENTIN PERALTADO`, `05 PISTA DE HIELO`, `06 MONTANA RUSA` (con puente elevado a +14 m), `07 DOBLE WALLRIDE`, `08 MEGA LOOP EXTREMO`, `09 GRAN FINAL EXTREMO` y `10 MI PISTA (EDITOR)`.
-- **Editor de pistas táctil modular (16 piezas)**:
-  - Encaje automático (*snap*) en 3D con cámara orbital táctil, prueba instantánea, guardado local, **validación oficial de medalla de Autor** y **compartir / importar pistas** mediante códigos compactos `SP1:...` con el menú nativo de compartir y portapapeles de Android.
+- **Editor de pistas táctil modular (16 piezas + cierre de circuito)**:
+  - Encaje automático (*snap*) en 3D con cámara orbital táctil, botón **`CIRCUITO`** con planificador híbrido $C^1$ que cierra la pista con el origen en circuitos de **3 vueltas**, prueba instantánea, guardado local, **validación oficial de medalla de Autor** y **compartir / importar pistas** mediante códigos compactos `SP1:...` con el menú nativo de compartir y portapapeles de Android.
 - **Fantasmas PB, récords persistentes y progresión**:
   - Grabación y reproducción interpolada del fantasma holográfico de tu mejor tiempo en cada circuito, medallas persistentes (`BRONCE`, `PLATA`, `ORO`, `AUTOR`) y **5 pinturas metálicas desbloqueables** según puntos de medalla.
 - **Controles adaptables**:

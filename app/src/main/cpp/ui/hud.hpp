@@ -21,6 +21,9 @@ struct RaceHudState {
     int gear = 1;
     int checkpointsPassed = 0;
     int checkpointsTotal = 2;
+    int currentLap = 1;
+    int totalLaps = 1;
+    float lapBannerTimer = 0.0f;
 
     float lastSplitDeltaSec = 0.0f;
     bool hasSplitDelta = false;
@@ -52,6 +55,8 @@ struct RaceHudState {
     // Editor state readouts
     int editorPieceCount = 0;
     bool editorHasFinish = false;
+    bool editorCanCloseCircuit = false;
+    bool editorIsClosedCircuit = false;
     float editorSaveToastTimer = 0.0f;
     const char* editorToastText = nullptr;
 };
@@ -71,7 +76,7 @@ private:
         }
     };
 
-    static constexpr int kPieceBtnCount = static_cast<int>(EditorPieceType::Count);
+    static constexpr int kPieceBtnCount = kEditorPalettePieceCount;
 
     struct Layout {
         // Racing controls
@@ -95,7 +100,7 @@ private:
         Rect tsEditCustom;
 
         // Level Editor overlay
-        Rect edUndo, edClear, edImport, edShare, edSave, edTest, edBack;
+        Rect edUndo, edClear, edImport, edShare, edCircuit, edSave, edTest, edBack;
         Rect edZoomIn, edZoomOut;
         std::array<Rect, kPieceBtnCount> edPieces;
         float edPaletteTopY = 540.0f;

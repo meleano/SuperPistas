@@ -39,7 +39,7 @@ const char* medalNameForTime(float t, const MedalTimes& m, Vec4& outColor) {
 
 // Visual display order for the 16-piece symmetric 2x8 Editor Palette
 // (keeps enum integer IDs backwards-compatible with saved .spista files!)
-static constexpr EditorPieceType kEditorPaletteOrder[static_cast<int>(EditorPieceType::Count)] = {
+static constexpr EditorPieceType kEditorPaletteOrder[kEditorPalettePieceCount] = {
     EditorPieceType::Straight,
     EditorPieceType::Boost,
     EditorPieceType::Ice,
@@ -168,20 +168,21 @@ RacingHud::Layout RacingHud::computeLayout(float vw, float vh, SteerMode mode, b
     L.tsEditCustom = {customCard.x + customCard.w - 138.0f, customCard.y + customCard.h - 46.0f, 124.0f, 36.0f};
 
     // 5. Level Editor UI layout
-    float edRe = vw - 24.0f;
+    float edRe = vw - 22.0f;
     auto edRight = [&](float w) -> Rect {
         edRe -= w;
         Rect r{edRe, 18.0f, w, 48.0f};
-        edRe -= 7.0f;
+        edRe -= 6.0f;
         return r;
     };
-    L.edBack   = edRight(92.0f);
-    L.edTest   = edRight(122.0f);
-    L.edSave   = edRight(108.0f);
-    L.edShare  = edRight(124.0f);
-    L.edImport = edRight(88.0f);
-    L.edClear  = edRight(100.0f);
-    L.edUndo   = edRight(112.0f);
+    L.edBack    = edRight(86.0f);
+    L.edTest    = edRight(112.0f);
+    L.edSave    = edRight(98.0f);
+    L.edCircuit = edRight(106.0f);
+    L.edShare   = edRight(114.0f);
+    L.edImport  = edRight(80.0f);
+    L.edClear   = edRight(92.0f);
+    L.edUndo    = edRight(104.0f);
 
     L.edZoomIn  = {vw - padX - 58.0f, 220.0f, 58.0f, 56.0f};
     L.edZoomOut = {vw - padX - 58.0f, 288.0f, 58.0f, 56.0f};
@@ -247,6 +248,7 @@ DriveInput RacingHud::evaluateInput(const InputState& raw, float virtW, float vi
                 if (L.edBack.contains(vx, vy))    { out.openTrackSelectPressed = true; return out; }
                 if (L.edTest.contains(vx, vy))    { out.editorTestPressed = true; return out; }
                 if (L.edSave.contains(vx, vy))    { out.editorSavePressed = true; return out; }
+                if (L.edCircuit.contains(vx, vy)) { out.editorCloseCircuitPressed = true; return out; }
                 if (L.edShare.contains(vx, vy))   { out.editorSharePressed = true; return out; }
                 if (L.edImport.contains(vx, vy))  { out.editorImportPressed = true; return out; }
                 if (L.edClear.contains(vx, vy))   { out.editorClearPressed = true; return out; }
@@ -509,24 +511,38 @@ void RacingHud::render(UiRenderer& ui, const RaceHudState& st) const {
     // ========================================================================
     if (st.mode == AppMode::Editor) {
         // Top-left info bar
-        ui.drawChamferRect(24.0f, 16.0f, 320.0f, 62.0f, 10.0f, panelDark);
-        ui.drawRect(24.0f, 16.0f, 5.0f, 62.0f, {0.78f, 0.40f, 1.0f, 1.0f});
-        ui.drawText("EDITOR DE PISTAS", 40.0f, 24.0f, 2.2f, white, false);
+        ui.drawChamferRect(22.0f, 16.0f, 304.0f, 62.0f, 10.0f, panelDark);
+        ui.drawRect(22.0f, 16.0f, 5.0f, 62.0f, st.editorIsClosedCircuit ? accentGreen : Vec4{0.78f, 0.40f, 1.0f, 1.0f});
+        ui.drawText(st.editorIsClosedCircuit ? "CIRCUITO CERRADO" : "EDITOR DE PISTAS", 36.0f, 24.0f, 2.05f, white, false);
 
         char edInfo[64];
-        const char* statusTag = st.customValidated ? "VALIDADA" : (st.editorHasFinish ? "SIN VALIDAR" : "ANADE META");
-        Vec4 statusCol = st.customValidated ? accentGreen : (st.editorHasFinish ? accentCyan : accentOrange);
+        const char* statusTag = st.customValidated
+            ? "VALIDADA"
+            : (st.editorIsClosedCircuit ? "3 VUELTAS" : (st.editorHasFinish ? "SIN VALIDAR" : "ANADE META"));
+        Vec4 statusCol = st.customValidated ? accentGreen : (st.editorIsClosedCircuit ? accentGreen : (st.editorHasFinish ? accentCyan : accentOrange));
         std::snprintf(edInfo, sizeof(edInfo), "PIEZAS: %d - %s", st.editorPieceCount, statusTag);
-        ui.drawText(edInfo, 40.0f, 52.0f, 1.65f, statusCol, false);
+        ui.drawText(edInfo, 36.0f, 52.0f, 1.60f, statusCol, false);
 
         // Top-right editor action buttons
-        drawBtn(L.edUndo,   "DESHACER", {0.14f, 0.20f, 0.30f, 0.90f}, panelBorder, 1.65f);
-        drawBtn(L.edClear,  "LIMPIAR",  {0.34f, 0.12f, 0.14f, 0.90f}, {1.0f, 0.35f, 0.30f, 1.0f}, 1.65f);
-        drawBtn(L.edImport, "PEGAR",    {0.10f, 0.22f, 0.32f, 0.92f}, accentCyan, 1.65f);
-        drawBtn(L.edShare,  "COMPARTIR",{0.24f, 0.14f, 0.38f, 0.94f}, {0.82f, 0.46f, 1.0f, 1.0f}, 1.65f);
-        drawBtn(L.edSave,   "GUARDAR",  {0.10f, 0.24f, 0.36f, 0.92f}, accentCyan, 1.65f);
-        drawBtn(L.edTest,   "PROBAR >", {0.82f, 0.34f, 0.06f, 0.96f}, accentOrange, 1.9f);
-        drawBtn(L.edBack,   "PISTAS",   {0.12f, 0.18f, 0.28f, 0.92f}, panelBorder, 1.7f);
+        drawBtn(L.edUndo,   "DESHACER", {0.14f, 0.20f, 0.30f, 0.90f}, panelBorder, 1.55f);
+        drawBtn(L.edClear,  "LIMPIAR",  {0.34f, 0.12f, 0.14f, 0.90f}, {1.0f, 0.35f, 0.30f, 1.0f}, 1.55f);
+        drawBtn(L.edImport, "PEGAR",    {0.10f, 0.22f, 0.32f, 0.92f}, accentCyan, 1.55f);
+        drawBtn(L.edShare,  "COMPARTIR",{0.24f, 0.14f, 0.38f, 0.94f}, {0.82f, 0.46f, 1.0f, 1.0f}, 1.55f);
+
+        if (st.editorIsClosedCircuit) {
+            drawBtn(L.edCircuit, "CERRADO",  {0.08f, 0.44f, 0.24f, 0.96f}, accentGreen, 1.60f);
+        } else if (st.editorCanCloseCircuit) {
+            drawBtn(L.edCircuit, "CIRCUITO", {0.06f, 0.48f, 0.42f, 0.96f}, accentGreen, 1.60f);
+        } else {
+            ui.drawChamferRect(L.edCircuit.x, L.edCircuit.y, L.edCircuit.w, L.edCircuit.h, 9.0f, {0.07f, 0.10f, 0.16f, 0.72f});
+            ui.drawRectOutline(L.edCircuit.x, L.edCircuit.y, L.edCircuit.w, L.edCircuit.h, 1.8f, {0.35f, 0.42f, 0.52f, 0.55f});
+            ui.drawText("CIRCUITO", L.edCircuit.x + L.edCircuit.w * 0.5f, L.edCircuit.y + L.edCircuit.h * 0.5f - 1.55f * 3.5f,
+                        1.55f, {0.55f, 0.62f, 0.72f, 0.75f}, true);
+        }
+
+        drawBtn(L.edSave,   "GUARDAR",  {0.10f, 0.24f, 0.36f, 0.92f}, accentCyan, 1.55f);
+        drawBtn(L.edTest,   "PROBAR >", {0.82f, 0.34f, 0.06f, 0.96f}, accentOrange, 1.75f);
+        drawBtn(L.edBack,   "PISTAS",   {0.12f, 0.18f, 0.28f, 0.92f}, panelBorder, 1.60f);
 
         if (st.editorSaveToastTimer > 0.0f && st.editorToastText) {
             float tw = ui.measureText(st.editorToastText, 2.1f) + 34.0f;
@@ -574,9 +590,14 @@ void RacingHud::render(UiRenderer& ui, const RaceHudState& st) const {
     ui.drawText(st.trackName, 48.0f, 28.0f, 1.95f, white, false);
 
     char infoBuf[64];
-    std::snprintf(infoBuf, sizeof(infoBuf), "CP %d/%d   %d FPS",
-                  st.checkpointsPassed, st.checkpointsTotal, static_cast<int>(st.fps + 0.5f));
-    ui.drawText(infoBuf, 48.0f, 54.0f, 1.95f, accentCyan, false);
+    if (st.totalLaps > 1) {
+        std::snprintf(infoBuf, sizeof(infoBuf), "V %d/%d  CP %d/%d  %d FPS",
+                      st.currentLap, st.totalLaps, st.checkpointsPassed, st.checkpointsTotal, static_cast<int>(st.fps + 0.5f));
+    } else {
+        std::snprintf(infoBuf, sizeof(infoBuf), "CP %d/%d   %d FPS",
+                      st.checkpointsPassed, st.checkpointsTotal, static_cast<int>(st.fps + 0.5f));
+    }
+    ui.drawText(infoBuf, 48.0f, 54.0f, 1.85f, accentCyan, false);
 
     if (!st.paused && !st.finished) {
         drawBtn(L.btnOpenTracks, "PISTAS", panelDark, accentCyan, 1.9f);
@@ -605,7 +626,17 @@ void RacingHud::render(UiRenderer& ui, const RaceHudState& st) const {
     }
     ui.drawText(goalBuf, vw * 0.5f, 62.0f, 1.9f, {0.82f, 0.90f, 0.98f, 0.95f}, true);
 
-    if (st.splitBannerTimer > 0.0f) {
+    if (st.lapBannerTimer > 0.0f && st.totalLaps > 1) {
+        float alpha = saturate(st.lapBannerTimer * 2.0f);
+        bool finalLap = (st.currentLap == st.totalLaps);
+        Vec4 lapCol = finalLap ? Vec4{1.0f, 0.52f, 0.08f, alpha} : Vec4{0.12f, 0.96f, 0.52f, alpha};
+        ui.drawChamferRect(vw * 0.5f - 135.0f, 94.0f, 270.0f, 42.0f, 8.0f, {0.04f, 0.07f, 0.12f, 0.86f * alpha});
+        ui.drawRectOutline(vw * 0.5f - 135.0f, 94.0f, 270.0f, 42.0f, 2.0f, lapCol);
+        char lapBuf[32];
+        if (finalLap) std::snprintf(lapBuf, sizeof(lapBuf), "ULTIMA VUELTA!");
+        else          std::snprintf(lapBuf, sizeof(lapBuf), "VUELTA %d / %d", st.currentLap, st.totalLaps);
+        ui.drawText(lapBuf, vw * 0.5f, 104.0f, 2.6f, lapCol, true);
+    } else if (st.splitBannerTimer > 0.0f) {
         float alpha = saturate(st.splitBannerTimer * 2.0f);
         Vec4 splitCol = st.hasSplitDelta
             ? (st.lastSplitDeltaSec <= 0.0f ? Vec4{0.10f, 0.95f, 0.45f, alpha} : Vec4{1.0f, 0.25f, 0.22f, alpha})

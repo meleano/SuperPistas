@@ -57,8 +57,11 @@ enum class EditorPieceType : uint8_t {
     Checkpoint,
     Finish,
     WallrideLeft,
+    CloseCircuit, // Auto-connects current end smoothly back to origin (closed 3-lap circuit)
     Count
 };
+
+inline constexpr int kEditorPalettePieceCount = 16; // Bottom 2x8 tactile palette (excludes CloseCircuit)
 
 inline const char* editorPieceLabel(EditorPieceType p) {
     switch (p) {
@@ -78,6 +81,7 @@ inline const char* editorPieceLabel(EditorPieceType p) {
         case EditorPieceType::WallrideLeft: return "WALLR I";
         case EditorPieceType::Checkpoint:   return "CP";
         case EditorPieceType::Finish:       return "META";
+        case EditorPieceType::CloseCircuit: return "CIRCUITO";
         default:                            return "?";
     }
 }

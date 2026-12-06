@@ -219,8 +219,12 @@ std::string GameEngine::encodeCustomTrackCode() const {
     static constexpr char kHex[] = "0123456789ABCDEF";
     std::string code = "SP1:";
     for (EditorPieceType p : customPieces_) {
-        int idx = static_cast<int>(p);
-        if (idx >= 0 && idx < 16) code.push_back(kHex[idx]);
+        if (p == EditorPieceType::CloseCircuit) {
+            code.push_back('Z');
+        } else {
+            int idx = static_cast<int>(p);
+            if (idx >= 0 && idx < 16) code.push_back(kHex[idx]);
+        }
     }
     if (customValidated_ && customAuthorSec_ > 1.0f) {
         char buf[24];
@@ -241,6 +245,7 @@ bool GameEngine::importCustomTrackCode(const std::string& rawText) {
         if (c >= '0' && c <= '9') val = c - '0';
         else if (c >= 'A' && c <= 'F') val = 10 + (c - 'A');
         else if (c >= 'a' && c <= 'f') val = 10 + (c - 'a');
+        else if (c == 'Z' || c == 'z') val = static_cast<int>(EditorPieceType::CloseCircuit);
         else break;
         if (val >= 0 && val < static_cast<int>(EditorPieceType::Count)) {
             parsed.push_back(static_cast<EditorPieceType>(val));
@@ -362,7 +367,14 @@ void GameEngine::saveGhostToDisk(int trackIdx) {
 
 bool GameEngine::customTrackHasFinish() const {
     for (auto p : customPieces_) {
-        if (p == EditorPieceType::Finish) return true;
+        if (p == EditorPieceType::Finish || p == EditorPieceType::CloseCircuit) return true;
+    }
+    return false;
+}
+
+bool GameEngine::customTrackIsClosed() const {
+    for (auto p : customPieces_) {
+        if (p == EditorPieceType::CloseCircuit) return true;
     }
     return false;
 }
@@ -404,6 +416,7 @@ void GameEngine::rebuildEditorTrack() {
     track_.buildTrack(Track::kCustomTrackIdx, &customPieces_);
     collision_.build(track_.collisionTris());
     car_.reset(track_.startSpawn());
+    closurePlan_ = Track::evaluateCircuitClosure(customPieces_);
 }
 
 void GameEngine::setPaused(bool paused) {
@@ -428,6 +441,9 @@ void GameEngine::restartRun() {
     raceFinished_ = false;
     finishTimeSec_ = 0.0f;
     nextCheckpointIdx_ = 0;
+    currentLap_ = 1;
+    totalLaps_ = track_.totalLaps();
+    lapBannerTimer_ = 0.0f;
     splitBannerTimer_ = 0.0f;
     hasSplitDelta_ = false;
     hadPrevSkid_ = false;
@@ -469,6 +485,20 @@ void GameEngine::checkGateCrossings(const Vec3& prevPos, const Vec3& curPos) {
             auto& pbSplits = bestSplitsPerTrack_[static_cast<size_t>(currentTrackIdx_)];
 
             if (gate.isFinish) {
+                if (currentLap_ < totalLaps_) {
+                    ++currentLap_;
+                    nextCheckpointIdx_ = 0;
+                    lapBannerTimer_ = 2.6f;
+                    activeRespawn_.position = gate.position + gate.up * 0.65f;
+                    activeRespawn_.forward  = gate.forward;
+                    activeRespawn_.up       = gate.up;
+                    particles_.emitCheckpointBurst(curPos + gate.up * 1.2f, gate.right, gate.up, {0.35f, 3.8f, 1.8f, 1.0f});
+                    audio_.playCheckpoint();
+                    triggerHaptic(28, 190);
+                    SP_LOGI("LAP %d/%d [%s] at %.2fs", currentLap_, totalLaps_, track_.name(), raceTimeSec_);
+                    return;
+                }
+
                 raceFinished_ = true;
                 finishTimeSec_ = raceTimeSec_;
                 activeGhostRec_.finishRecording(finishTimeSec_, car_.position(), car_.orientation());
@@ -606,6 +636,9 @@ void GameEngine::tickFrame() {
     if (splitBannerTimer_ > 0.0f && mode_ == AppMode::Racing && !paused_) {
         splitBannerTimer_ = std::max(0.0f, splitBannerTimer_ - frameDt);
     }
+    if (lapBannerTimer_ > 0.0f && mode_ == AppMode::Racing && !paused_) {
+        lapBannerTimer_ = std::max(0.0f, lapBannerTimer_ - frameDt);
+    }
     if (edSaveToastTimer_ > 0.0f) {
         edSaveToastTimer_ = std::max(0.0f, edSaveToastTimer_ - frameDt);
     }
@@ -652,10 +685,15 @@ void GameEngine::tickFrame() {
     // Level Editor actions
     if (mode_ == AppMode::Editor) {
         if (drive.editorAddPiece >= 0 && customPieces_.size() < 48) {
-            customPieces_.push_back(static_cast<EditorPieceType>(drive.editorAddPiece));
-            invalidateCustomValidation();
-            rebuildEditorTrack();
-            triggerHaptic(14, 95);
+            if (customTrackIsClosed()) {
+                showEditorToast("PULSA DESHACER PARA ABRIR CIRCUITO");
+                triggerHaptic(10, 60);
+            } else {
+                customPieces_.push_back(static_cast<EditorPieceType>(drive.editorAddPiece));
+                invalidateCustomValidation();
+                rebuildEditorTrack();
+                triggerHaptic(14, 95);
+            }
         } else if (drive.editorUndoPressed && !customPieces_.empty()) {
             customPieces_.pop_back();
             invalidateCustomValidation();
@@ -666,6 +704,23 @@ void GameEngine::tickFrame() {
             invalidateCustomValidation();
             rebuildEditorTrack();
             triggerHaptic(18, 120);
+        } else if (drive.editorCloseCircuitPressed) {
+            if (closurePlan_.alreadyClosed) {
+                showEditorToast("CIRCUITO YA CERRADO (PULSA DESHACER)");
+                triggerHaptic(10, 60);
+            } else if (closurePlan_.canClose && !closurePlan_.piecesToAdd.empty()) {
+                for (EditorPieceType p : closurePlan_.piecesToAdd) {
+                    customPieces_.push_back(p);
+                }
+                invalidateCustomValidation();
+                rebuildEditorTrack();
+                saveCustomTrackToDisk();
+                showEditorToast("CIRCUITO CERRADO (3 VUELTAS)!");
+                triggerHaptic(26, 200);
+            } else {
+                showEditorToast(closurePlan_.reason);
+                triggerHaptic(12, 75);
+            }
         } else if (drive.editorSavePressed) {
             saveCustomTrackToDisk();
             triggerHaptic(18, 130);
@@ -874,6 +929,9 @@ void GameEngine::tickFrame() {
     hudState.gear = car_.gear();
     hudState.checkpointsPassed = nextCheckpointIdx_;
     hudState.checkpointsTotal = std::max(0, static_cast<int>(track_.checkpoints().size()) - 1);
+    hudState.currentLap = currentLap_;
+    hudState.totalLaps = totalLaps_;
+    hudState.lapBannerTimer = lapBannerTimer_;
     hudState.lastSplitDeltaSec = lastSplitDelta_;
     hudState.hasSplitDelta = hasSplitDelta_;
     hudState.splitBannerTimer = splitBannerTimer_;
@@ -900,6 +958,8 @@ void GameEngine::tickFrame() {
     hudState.fps = fpsSmoothed_;
     hudState.editorPieceCount = static_cast<int>(customPieces_.size());
     hudState.editorHasFinish = customTrackHasFinish();
+    hudState.editorCanCloseCircuit = closurePlan_.canClose;
+    hudState.editorIsClosedCircuit = closurePlan_.alreadyClosed;
     hudState.editorSaveToastTimer = edSaveToastTimer_;
     hudState.editorToastText = edToastText_.empty() ? nullptr : edToastText_.c_str();
 

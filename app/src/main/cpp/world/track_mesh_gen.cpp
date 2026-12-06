@@ -363,6 +363,140 @@ struct RibbonCursor {
         vDist += forwardDist;
         emitNode(SurfaceType::Asphalt, true, true, false, false, false);
     }
+
+    struct HermiteMetrics {
+        bool valid = false;
+        float arcLen = 0.0f;
+        float minRadius = 9999.0f;
+        float maxSlope = 0.0f;
+        float minY = 9999.0f;
+        float maxStadiumR = 0.0f;
+    };
+
+    void addHermiteClose(const TrackNode& target, size_t existingNodeCount, HermiteMetrics* outMetrics = nullptr) {
+        HermiteMetrics m{};
+        Vec3 P0 = pos;
+        Vec3 P1 = target.pos;
+        Vec3 T0 = normalize(Vec3{std::sin(yaw), 0.0f, -std::cos(yaw)});
+        Vec3 T1 = normalize(Vec3{target.forward.x, 0.0f, target.forward.z});
+        float startW = width;
+        float endW = target.width;
+
+        float chord = length(P1 - P0);
+        if (chord < 10.0f) {
+            if (outMetrics) *outMetrics = m;
+            return;
+        }
+
+        float align = clampf(dot(T0, T1), -1.0f, 1.0f);
+        float hScale = lerpf(1.42f, 0.78f, (align + 1.0f) * 0.5f);
+        float h = clampf(chord * hScale, 24.0f, 130.0f);
+        Vec3 M0 = T0 * h;
+        Vec3 M1 = T1 * h;
+
+        int steps = std::clamp(static_cast<int>(std::round(chord * 0.42f)), 18, 68);
+        Vec3 prevP = P0;
+        m.valid = true;
+
+        for (int i = 1; i <= steps; ++i) {
+            float t = static_cast<float>(i) / static_cast<float>(steps);
+            float t2 = t * t;
+            float t3 = t2 * t;
+
+            float h00 = 2.0f * t3 - 3.0f * t2 + 1.0f;
+            float h10 = t3 - 2.0f * t2 + t;
+            float h01 = -2.0f * t3 + 3.0f * t2;
+            float h11 = t3 - t2;
+
+            Vec3 p = P0 * h00 + M0 * h10 + P1 * h01 + M1 * h11;
+            // Smooth zero-slope vertical elevation transition
+            float tsY = 3.0f * t2 - 2.0f * t3;
+            p.y = lerpf(P0.y, P1.y, tsY);
+
+            float dh00 = 6.0f * t2 - 6.0f * t;
+            float dh10 = 3.0f * t2 - 4.0f * t + 1.0f;
+            float dh01 = -6.0f * t2 + 6.0f * t;
+            float dh11 = 3.0f * t2 - 2.0f * t;
+            Vec3 dp = P0 * dh00 + M0 * dh10 + P1 * dh01 + M1 * dh11;
+            dp.y = (P1.y - P0.y) * (6.0f * t - 6.0f * t2);
+
+            float ddh00 = 12.0f * t - 6.0f;
+            float ddh10 = 6.0f * t - 4.0f;
+            float ddh01 = -12.0f * t + 6.0f;
+            float ddh11 = 6.0f * t - 2.0f;
+            Vec3 ddp = P0 * ddh00 + M0 * ddh10 + P1 * ddh01 + M1 * ddh11;
+
+            float horizSpd = std::sqrt(dp.x * dp.x + dp.z * dp.z);
+            float fullSpd = length(dp);
+            if (horizSpd < 1.5f || fullSpd < 1.5f) {
+                m.valid = false;
+                break;
+            }
+
+            float slope = std::fabs(dp.y) / horizSpd;
+            float signedCurv = (dp.x * ddp.z - dp.z * ddp.x) / (horizSpd * horizSpd * horizSpd);
+            float absCurv = std::fabs(signedCurv);
+            float radius = (absCurv > 1e-5f) ? (1.0f / absCurv) : 9999.0f;
+
+            float segD = length(p - prevP);
+            m.arcLen += segD;
+            m.minRadius = std::min(m.minRadius, radius);
+            m.maxSlope = std::max(m.maxSlope, slope);
+            m.minY = std::min(m.minY, p.y);
+            m.maxStadiumR = std::max(m.maxStadiumR, std::sqrt(p.x * p.x + p.z * p.z));
+            vDist += segD;
+            prevP = p;
+
+            // Suppress pillars if passing elevated over an existing track section
+            bool overExisting = false;
+            size_t checkEnd = (existingNodeCount > 4) ? (existingNodeCount - 4) : 0;
+            for (size_t j = 4; j < checkEnd; ++j) {
+                float dx = p.x - nodes[j].pos.x;
+                float dz = p.z - nodes[j].pos.z;
+                if (dx * dx + dz * dz < 22.0f * 22.0f && p.y > nodes[j].pos.y + 7.0f) {
+                    overExisting = true;
+                    break;
+                }
+            }
+
+            TrackNode n;
+            if (i == steps) {
+                // Exact 0.000mm flush stitch into origin node 0!
+                n.pos = target.pos;
+                n.forward = target.forward;
+                n.right = target.right;
+                n.up = target.up;
+                n.width = endW;
+            } else {
+                Vec3 fwd = dp / fullSpd;
+                Vec3 flatR = normalize(cross(fwd, Vec3{0, 1, 0}));
+                Vec3 up0 = normalize(cross(flatR, fwd));
+                float bankEnv = std::sin(t * kPi);
+                float bk = clampf(signedCurv * 14.0f, -radians(24.0f), radians(24.0f)) * bankEnv;
+                float cb = std::cos(bk), sb = std::sin(bk);
+                n.pos = p;
+                n.forward = fwd;
+                n.right = normalize(flatR * cb - up0 * sb);
+                n.up    = normalize(flatR * sb + up0 * cb);
+                n.width = lerpf(startW, endW, tsY);
+            }
+            n.surface = SurfaceType::Asphalt;
+            n.leftWall = true;
+            n.rightWall = true;
+            n.isGap = false;
+            n.isTube = false;
+            n.suppressPillars = overExisting;
+            n.vCoord = vDist / 12.0f;
+            nodes.push_back(n);
+        }
+
+        pos = target.pos;
+        yaw = 0.0f;
+        pitch = 0.0f;
+        bank = 0.0f;
+        width = endW;
+        if (outMetrics) *outMetrics = m;
+    }
 };
 
 struct RingPlacement {
@@ -373,7 +507,260 @@ struct RingPlacement {
     float radius;
 };
 
+void initCustomTrackCursor(RibbonCursor& cur, SpawnTransform& startSpawn, size_t& startGateIdx) {
+    cur.pos = {0.0f, 6.0f, 115.0f};
+    cur.yaw = 0.0f;
+    cur.pitch = 0.0f;
+    cur.bank = 0.0f;
+    cur.width = 15.5f;
+    cur.vDist = 0.0f;
+    cur.nodes.clear();
+    cur.emitNode(SurfaceType::Asphalt);
+
+    startSpawn.position = {0.0f, 6.60f, 109.0f};
+    startSpawn.forward  = {0.0f, 0.0f, -1.0f};
+    startSpawn.up       = {0.0f, 1.0f, 0.0f};
+
+    cur.addSegment(5, 22.0f, 0.0f, 0.0f, 0.0f, 15.5f, SurfaceType::Asphalt);
+    startGateIdx = 2;
+}
+
+void applyEditorPiece(RibbonCursor& cur,
+                      EditorPieceType piece,
+                      std::vector<size_t>* cpIndices,
+                      size_t* finishGateIdx,
+                      bool* hasFinishGate,
+                      std::vector<RingPlacement>* stuntRings,
+                      bool* closedCircuit,
+                      RibbonCursor::HermiteMetrics* closeMetrics = nullptr) {
+    switch (piece) {
+        case EditorPieceType::Straight:
+            cur.addSegment(5, 24.0f, 0.0f, 0.0f, 0.0f, 15.5f, SurfaceType::Asphalt);
+            break;
+        case EditorPieceType::Boost:
+            cur.addSegment(6, 26.0f, 0.0f, 0.0f, 0.0f, 15.5f, SurfaceType::Boost);
+            break;
+        case EditorPieceType::Ice:
+            cur.addSegment(6, 26.0f, 0.0f, 0.0f, 0.0f, 16.0f, SurfaceType::Ice);
+            break;
+        case EditorPieceType::TurnLeft:
+            cur.addBankedTurn(20, 38.0f, -90.0f, -12.0f, 0.0f, SurfaceType::Asphalt);
+            break;
+        case EditorPieceType::TurnRight:
+            cur.addBankedTurn(20, 38.0f, 90.0f, 12.0f, 0.0f, SurfaceType::Asphalt);
+            break;
+        case EditorPieceType::BankLeft:
+            cur.addBankedTurn(24, 44.0f, -90.0f, -28.0f, 0.0f, SurfaceType::Asphalt);
+            break;
+        case EditorPieceType::BankRight:
+            cur.addBankedTurn(24, 44.0f, 90.0f, 28.0f, 0.0f, SurfaceType::Asphalt);
+            break;
+        case EditorPieceType::Tunnel:
+            cur.addSegment(8, 32.0f, 0.0f, 0.0f, 0.0f, 15.5f, SurfaceType::Boost, true, true, true);
+            break;
+        case EditorPieceType::RampUp:
+            cur.addElevationRamp(8, 28.0f, 5.5f, SurfaceType::Asphalt);
+            break;
+        case EditorPieceType::RampDown:
+            cur.addElevationRamp(8, 28.0f, -5.5f, SurfaceType::Asphalt);
+            break;
+        case EditorPieceType::Jump: {
+            cur.addSegment(5, 18.0f, 0.0f, 8.0f, 0.0f, 15.5f, SurfaceType::Boost, false, false);
+            if (stuntRings && !cur.nodes.empty()) {
+                const TrackNode& lip = cur.nodes.back();
+                stuntRings->push_back({lip.pos + lip.forward * 9.0f + Vec3{0, 2.3f, 0}, lip.right, {0,1,0}, lip.forward, 7.2f});
+            }
+            cur.addJumpGap(15.0f, -2.6f, -6.0f, 19.5f);
+            cur.addSegment(6, 26.0f, 0.0f, -1.5f, 0.0f, 17.5f, SurfaceType::Asphalt);
+            cur.addSegment(6, 26.0f, 0.0f, 0.0f, 0.0f, 15.5f, SurfaceType::Asphalt);
+            break;
+        }
+        case EditorPieceType::Loop360:
+            cur.addSegment(4, 16.0f, 0.0f, 0.0f, 0.0f, 15.5f, SurfaceType::Boost);
+            cur.addVerticalLoop(46, 18.5f, 17.5f);
+            cur.addSegment(4, 14.0f, 0.0f, 0.0f, 0.0f, 15.5f, SurfaceType::Asphalt);
+            break;
+        case EditorPieceType::Wallride:
+            cur.addSegment(4, 16.0f, 0.0f, 0.0f, 0.0f, 15.5f, SurfaceType::Boost);
+            cur.addBankedTurn(40, 46.0f, 180.0f, 60.0f, 1.5f, SurfaceType::Asphalt, true);
+            cur.addSegment(4, 14.0f, 0.0f, 0.0f, 0.0f, 15.5f, SurfaceType::Asphalt);
+            break;
+        case EditorPieceType::WallrideLeft:
+            cur.addSegment(4, 16.0f, 0.0f, 0.0f, 0.0f, 15.5f, SurfaceType::Boost);
+            cur.addBankedTurn(40, 46.0f, -180.0f, -60.0f, 1.5f, SurfaceType::Asphalt, true);
+            cur.addSegment(4, 14.0f, 0.0f, 0.0f, 0.0f, 15.5f, SurfaceType::Asphalt);
+            break;
+        case EditorPieceType::Checkpoint:
+            cur.addSegment(5, 22.0f, 0.0f, 0.0f, 0.0f, 15.5f, SurfaceType::Asphalt);
+            if (cpIndices) cpIndices->push_back(cur.nodes.size() - 3);
+            break;
+        case EditorPieceType::Finish:
+            cur.addSegment(8, 36.0f, 0.0f, 0.0f, 0.0f, 16.5f, SurfaceType::Asphalt);
+            if (finishGateIdx) *finishGateIdx = cur.nodes.size() - 6;
+            if (hasFinishGate) *hasFinishGate = true;
+            break;
+        case EditorPieceType::CloseCircuit:
+            if (!cur.nodes.empty()) {
+                TrackNode originNode = cur.nodes.front();
+                size_t existingCount = cur.nodes.size();
+                cur.addHermiteClose(originNode, existingCount, closeMetrics);
+                if (closedCircuit) *closedCircuit = true;
+            }
+            break;
+        default:
+            break;
+    }
+}
+
 } // namespace
+
+CircuitClosurePlan Track::evaluateCircuitClosure(const std::vector<EditorPieceType>& customPieces) {
+    CircuitClosurePlan plan{};
+
+    for (EditorPieceType p : customPieces) {
+        if (p == EditorPieceType::CloseCircuit) {
+            plan.alreadyClosed = true;
+            plan.reason = "CIRCUITO YA CERRADO";
+            return plan;
+        }
+        if (p == EditorPieceType::Finish) {
+            plan.reason = "QUITA META PARA CERRAR CIRCUITO";
+            return plan;
+        }
+    }
+
+    if (customPieces.size() < 3) {
+        plan.reason = "ANADE AL MENOS 3 PIEZAS";
+        return plan;
+    }
+    if (customPieces.size() >= 45) {
+        plan.reason = "LIMITE DE PIEZAS ALCANZADO";
+        return plan;
+    }
+
+    RibbonCursor baseCur;
+    SpawnTransform dummySpawn;
+    size_t dummyStart = 2;
+    initCustomTrackCursor(baseCur, dummySpawn, dummyStart);
+    for (EditorPieceType p : customPieces) {
+        applyEditorPiece(baseCur, p, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
+    }
+
+    const size_t baseNodeCount = baseCur.nodes.size();
+    const Vec3 originPos = baseCur.nodes.front().pos;
+    if (length(baseCur.pos - originPos) < 20.0f) {
+        plan.reason = "DEMASIADO CERCA DEL ORIGEN";
+        return plan;
+    }
+
+    // Hybrid candidate prefixes (standard editor turns/straights) followed by smooth C1 CloseCircuit
+    const std::vector<std::vector<EditorPieceType>> candidates = {
+        {},
+        {EditorPieceType::TurnRight},
+        {EditorPieceType::TurnLeft},
+        {EditorPieceType::BankRight},
+        {EditorPieceType::BankLeft},
+        {EditorPieceType::Straight},
+        {EditorPieceType::TurnRight, EditorPieceType::TurnRight},
+        {EditorPieceType::TurnLeft,  EditorPieceType::TurnLeft},
+        {EditorPieceType::BankRight, EditorPieceType::BankRight},
+        {EditorPieceType::BankLeft,  EditorPieceType::BankLeft},
+        {EditorPieceType::Straight,  EditorPieceType::TurnRight},
+        {EditorPieceType::Straight,  EditorPieceType::TurnLeft},
+        {EditorPieceType::Straight,  EditorPieceType::TurnRight, EditorPieceType::TurnRight},
+        {EditorPieceType::Straight,  EditorPieceType::TurnLeft,  EditorPieceType::TurnLeft},
+    };
+
+    float bestScore = 1e9f;
+    bool hadSlopeIssue = false;
+    bool hadOverlapIssue = false;
+
+    for (const auto& prefix : candidates) {
+        if (customPieces.size() + prefix.size() + 1 > 48) continue;
+
+        RibbonCursor testCur = baseCur;
+        for (EditorPieceType p : prefix) {
+            applyEditorPiece(testCur, p, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
+        }
+
+        // Reject if any prefix node leaves stadium bounds
+        bool prefixOutOfBounds = false;
+        for (size_t k = baseNodeCount; k < testCur.nodes.size(); ++k) {
+            const Vec3& q = testCur.nodes[k].pos;
+            if (q.x * q.x + q.z * q.z > 315.0f * 315.0f) {
+                prefixOutOfBounds = true;
+                break;
+            }
+        }
+        if (prefixOutOfBounds) continue;
+
+        RibbonCursor::HermiteMetrics m{};
+        applyEditorPiece(testCur, EditorPieceType::CloseCircuit, nullptr, nullptr, nullptr, nullptr, nullptr, &m);
+
+        if (!m.valid || m.arcLen < 18.0f || m.arcLen > 280.0f || m.minY < 2.8f || m.maxStadiumR > 315.0f) {
+            continue;
+        }
+        if (m.maxSlope > 0.25f) {
+            hadSlopeIssue = true;
+            continue;
+        }
+        if (m.minRadius < 23.0f) {
+            continue;
+        }
+
+        // Verify zero same-level self-intersections with existing track or within newly added path
+        bool collision = false;
+        const size_t totalN = testCur.nodes.size();
+        const size_t newStart = std::min(baseNodeCount + 5, totalN);
+        const size_t newEnd   = (totalN > 6) ? (totalN - 6) : 0;
+        const size_t oldEnd   = (baseNodeCount > 6) ? (baseNodeCount - 6) : 0;
+
+        for (size_t k = newStart; k < newEnd && !collision; ++k) {
+            const Vec3& p = testCur.nodes[k].pos;
+            for (size_t j = 6; j < oldEnd; ++j) {
+                const Vec3& q = testCur.nodes[j].pos;
+                float dx = p.x - q.x;
+                float dz = p.z - q.z;
+                if (dx * dx + dz * dz < 16.5f * 16.5f && std::fabs(p.y - q.y) < 8.5f) {
+                    collision = true;
+                    break;
+                }
+            }
+            for (size_t k2 = k + 8; k2 < newEnd && !collision; ++k2) {
+                const Vec3& q = testCur.nodes[k2].pos;
+                float dx = p.x - q.x;
+                float dz = p.z - q.z;
+                if (dx * dx + dz * dz < 15.0f * 15.0f && std::fabs(p.y - q.y) < 8.5f) {
+                    collision = true;
+                    break;
+                }
+            }
+        }
+
+        if (collision) {
+            hadOverlapIssue = true;
+            continue;
+        }
+
+        float score = m.arcLen + static_cast<float>(prefix.size()) * 14.0f
+                    + std::max(0.0f, 45.0f - m.minRadius) * 4.5f
+                    + m.maxSlope * 80.0f;
+        if (score < bestScore) {
+            bestScore = score;
+            plan.canClose = true;
+            plan.reason = "LISTO PARA CERRAR CIRCUITO";
+            plan.piecesToAdd = prefix;
+            plan.piecesToAdd.push_back(EditorPieceType::CloseCircuit);
+        }
+    }
+
+    if (!plan.canClose) {
+        if (hadOverlapIssue)    plan.reason = "CRUCE CON PISTA - ANADE CURVA";
+        else if (hadSlopeIssue) plan.reason = "AJUSTA ALTURA PARA CERRAR";
+        else                    plan.reason = "GIRA HACIA EL ORIGEN PARA CERRAR";
+    }
+    return plan;
+}
 
 TrackMeta Track::metaForTrack(int index) {
     switch (index) {
@@ -394,6 +781,7 @@ TrackMeta Track::metaForTrack(int index) {
 void Track::buildTrack(int trackIndex, const std::vector<EditorPieceType>* customPieces) {
     destroy();
     trackIndex_ = (trackIndex % kTrackCount + kTrackCount) % kTrackCount;
+    closedCircuit_ = false;
 
     RibbonCursor cur;
     size_t startGateIdx = 2;
@@ -860,93 +1248,27 @@ void Track::buildTrack(int trackIndex, const std::vector<EditorPieceType>* custo
         // ====================================================================
         // TRACK 10: MI PISTA (Tactile Snap Level Editor Circuit!)
         // ====================================================================
-        cur.pos = {0.0f, 6.0f, 115.0f};
-        cur.yaw = 0.0f;
-        cur.width = 15.5f;
-        cur.emitNode(SurfaceType::Asphalt);
-
-        startSpawn_.position = {0.0f, 6.60f, 109.0f};
-        startSpawn_.forward  = {0.0f, 0.0f, -1.0f};
-        startSpawn_.up       = {0.0f, 1.0f, 0.0f};
-
-        // Always start with a clean launch pad + Start Gantry
-        cur.addSegment(5, 22.0f, 0.0f, 0.0f, 0.0f, 15.5f, SurfaceType::Asphalt);
-        startGateIdx = 2;
+        initCustomTrackCursor(cur, startSpawn_, startGateIdx);
 
         if (customPieces) {
             for (EditorPieceType piece : *customPieces) {
-                switch (piece) {
-                    case EditorPieceType::Straight:
-                        cur.addSegment(5, 24.0f, 0.0f, 0.0f, 0.0f, 15.5f, SurfaceType::Asphalt);
-                        break;
-                    case EditorPieceType::Boost:
-                        cur.addSegment(6, 26.0f, 0.0f, 0.0f, 0.0f, 15.5f, SurfaceType::Boost);
-                        break;
-                    case EditorPieceType::Ice:
-                        cur.addSegment(6, 26.0f, 0.0f, 0.0f, 0.0f, 16.0f, SurfaceType::Ice);
-                        break;
-                    case EditorPieceType::TurnLeft:
-                        cur.addBankedTurn(20, 38.0f, -90.0f, -12.0f, 0.0f, SurfaceType::Asphalt);
-                        break;
-                    case EditorPieceType::TurnRight:
-                        cur.addBankedTurn(20, 38.0f, 90.0f, 12.0f, 0.0f, SurfaceType::Asphalt);
-                        break;
-                    case EditorPieceType::BankLeft:
-                        cur.addBankedTurn(24, 44.0f, -90.0f, -28.0f, 0.0f, SurfaceType::Asphalt);
-                        break;
-                    case EditorPieceType::BankRight:
-                        cur.addBankedTurn(24, 44.0f, 90.0f, 28.0f, 0.0f, SurfaceType::Asphalt);
-                        break;
-                    case EditorPieceType::Tunnel:
-                        cur.addSegment(8, 32.0f, 0.0f, 0.0f, 0.0f, 15.5f, SurfaceType::Boost, true, true, true);
-                        break;
-                    case EditorPieceType::RampUp:
-                        cur.addElevationRamp(8, 28.0f, 5.5f, SurfaceType::Asphalt);
-                        break;
-                    case EditorPieceType::RampDown:
-                        cur.addElevationRamp(8, 28.0f, -5.5f, SurfaceType::Asphalt);
-                        break;
-                    case EditorPieceType::Jump: {
-                        cur.addSegment(5, 18.0f, 0.0f, 8.0f, 0.0f, 15.5f, SurfaceType::Boost, false, false);
-                        const TrackNode& lip = cur.nodes.back();
-                        stuntRings.push_back({lip.pos + lip.forward * 9.0f + Vec3{0, 2.3f, 0}, lip.right, {0,1,0}, lip.forward, 7.2f});
-                        cur.addJumpGap(15.0f, -2.6f, -6.0f, 19.5f);
-                        cur.addSegment(6, 26.0f, 0.0f, -1.5f, 0.0f, 17.5f, SurfaceType::Asphalt);
-                        cur.addSegment(6, 26.0f, 0.0f, 0.0f, 0.0f, 15.5f, SurfaceType::Asphalt);
-                        break;
-                    }
-                    case EditorPieceType::Loop360:
-                        cur.addSegment(4, 16.0f, 0.0f, 0.0f, 0.0f, 15.5f, SurfaceType::Boost);
-                        cur.addVerticalLoop(46, 18.5f, 17.5f);
-                        cur.addSegment(4, 14.0f, 0.0f, 0.0f, 0.0f, 15.5f, SurfaceType::Asphalt);
-                        break;
-                    case EditorPieceType::Wallride:
-                        cur.addSegment(4, 16.0f, 0.0f, 0.0f, 0.0f, 15.5f, SurfaceType::Boost);
-                        cur.addBankedTurn(40, 46.0f, 180.0f, 60.0f, 1.5f, SurfaceType::Asphalt, true);
-                        cur.addSegment(4, 14.0f, 0.0f, 0.0f, 0.0f, 15.5f, SurfaceType::Asphalt);
-                        break;
-                    case EditorPieceType::WallrideLeft:
-                        cur.addSegment(4, 16.0f, 0.0f, 0.0f, 0.0f, 15.5f, SurfaceType::Boost);
-                        cur.addBankedTurn(40, 46.0f, -180.0f, -60.0f, 1.5f, SurfaceType::Asphalt, true);
-                        cur.addSegment(4, 14.0f, 0.0f, 0.0f, 0.0f, 15.5f, SurfaceType::Asphalt);
-                        break;
-                    case EditorPieceType::Checkpoint:
-                        cur.addSegment(5, 22.0f, 0.0f, 0.0f, 0.0f, 15.5f, SurfaceType::Asphalt);
-                        cpIndices.push_back(cur.nodes.size() - 3);
-                        break;
-                    case EditorPieceType::Finish:
-                        cur.addSegment(8, 36.0f, 0.0f, 0.0f, 0.0f, 16.5f, SurfaceType::Asphalt);
-                        finishGateIdx = cur.nodes.size() - 6;
-                        hasFinishGate = true;
-                        break;
-                    default:
-                        break;
-                }
+                applyEditorPiece(cur, piece, &cpIndices, &finishGateIdx, &hasFinishGate, &stuntRings, &closedCircuit_);
             }
         }
 
-        // Default medal estimates scaled by track length (replaced by Author time once validated!)
-        float estSec = std::max(10.0f, cur.vDist / 42.0f);
+        if (closedCircuit_) {
+            // Ensure at least 1 mid-circuit checkpoint so laps cannot be cheesed in reverse!
+            if (cpIndices.empty() && cur.nodes.size() > 16) {
+                cpIndices.push_back(cur.nodes.size() / 2);
+            }
+            // The Start Gantry acts as the official Lap / Finish line on closed circuits!
+            finishGateIdx = startGateIdx;
+            hasFinishGate = true;
+        }
+
+        // Default medal estimates scaled by track length (3x for 3-lap closed circuits, replaced by Author time once validated!)
+        float lapScale = closedCircuit_ ? 3.0f : 1.0f;
+        float estSec = std::max(10.0f, (cur.vDist / 42.0f) * lapScale);
         medalTimes_ = {estSec * 0.90f, estSec * 1.05f, estSec * 1.25f, estSec * 1.60f};
     }
 
@@ -1071,8 +1393,8 @@ void Track::buildTrack(int trackIndex, const std::vector<EditorPieceType>* custo
         }
     }
 
-    // Glowing Editor Snap Cursor marker at the active end of the track
-    if (!nodes.empty()) {
+    // Glowing Editor Snap Cursor marker at the active end of the track (hidden once circuit is closed!)
+    if (!nodes.empty() && !closedCircuit_) {
         const TrackNode& last = nodes.back();
         Vec3 c = last.pos + last.forward * 3.5f + last.up * 0.65f;
         pushOrientedBox(snapCursorMd, c, last.right, last.up, last.forward, {last.width * 0.45f, 0.22f, 0.55f}, {0.12f, 0.96f, 1.0f, 1.0f});
@@ -1110,7 +1432,14 @@ void Track::buildTrack(int trackIndex, const std::vector<EditorPieceType>* custo
         checkpoints_.push_back(gate);
 
         if (isFinish) {
-            addOpenGate(gantryFrameMd, gantryFinishGlowMd, collisionTris_, n.pos, n.right, n.up, n.forward, n.width, {1.0f, 0.55f, 0.08f, 1.0f}, true);
+            // On a closed circuit, Start Gantry is already drawn at finishGateIdx == startGateIdx!
+            if (!(closedCircuit_ && idx == startGateIdx)) {
+                addOpenGate(gantryFrameMd, gantryFinishGlowMd, collisionTris_, n.pos, n.right, n.up, n.forward, n.width, {1.0f, 0.55f, 0.08f, 1.0f}, true);
+            } else {
+                // Add glowing checkered orange-gold threshold strip under the Start/Finish gantry!
+                pushOrientedBox(gantryFinishGlowMd, n.pos + n.up * 0.045f, n.right, n.up, n.forward,
+                                {n.width * 0.50f, 0.035f, 0.90f}, {1.0f, 0.58f, 0.10f, 1.0f});
+            }
         } else {
             MeshData cpGlow;
             addOpenGate(gantryFrameMd, cpGlow, collisionTris_, n.pos, n.right, n.up, n.forward, n.width, {0.08f, 0.88f, 1.0f, 1.0f}, false);

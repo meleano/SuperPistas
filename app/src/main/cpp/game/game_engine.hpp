@@ -65,6 +65,7 @@ private:
     void cycleUnlockedLivery();
     void showEditorToast(const char* text);
     bool customTrackHasFinish() const;
+    bool customTrackIsClosed() const;
 
     void restartRun();
     void respawnAtCheckpoint();
@@ -104,6 +105,7 @@ private:
     // App mode & Level Editor state
     AppMode mode_ = AppMode::Racing;
     std::vector<EditorPieceType> customPieces_;
+    CircuitClosurePlan closurePlan_{};
     bool customValidated_ = false;
     float customAuthorSec_ = 0.0f;
     Vec3 edCamFocus_{0, 6, 95};
@@ -129,6 +131,9 @@ private:
     float lastActiveSteer_ = 0.0f;
 
     int nextCheckpointIdx_ = 0;
+    int currentLap_ = 1;
+    int totalLaps_ = 1;
+    float lapBannerTimer_ = 0.0f;
     SpawnTransform activeRespawn_{};
     std::array<float, Track::kTrackCount> bestTimePerTrack_{};
     std::array<int, Track::kTrackCount> bestMedalPerTrack_{};
