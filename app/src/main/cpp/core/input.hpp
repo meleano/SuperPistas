@@ -31,9 +31,10 @@ inline const char* steerModeLabel(SteerMode m) {
 }
 
 enum class AppMode : int {
-    Racing      = 0,
-    TrackSelect = 1,
-    Editor      = 2
+    MainMenu    = 0,
+    Racing      = 1,
+    TrackSelect = 2,
+    Editor      = 3
 };
 
 struct DriveInput {
@@ -53,11 +54,20 @@ struct DriveInput {
     bool ghostTogglePressed = false;
     bool liveryCyclePressed = false;
 
-    // Track Selector & Level Editor actions
+    // Main Menu, Campaign, Track Selector & Multi-Track Editor actions
+    bool openMainMenuPressed = false;
+    bool startCampaignPressed = false;
+    bool restartCampaignPressed = false;
+    bool nextCampaignTrackPressed = false;
     bool openTrackSelectPressed = false;
     bool openEditorPressed = false;
     bool closeOverlayPressed = false;
-    int selectedTrackIndex = -1; // >=0 when user taps a circuit card
+    int trackSelectTab = -1;            // 0 = Official, 1 = My Tracks
+    int selectedTrackIndex = -1;        // >=0 when user taps an official circuit card (0..8)
+    int selectedCustomTrackSlot = -1;   // >=0 when user taps a saved custom track to race
+    int editCustomTrackSlot = -1;       // >=0 when user taps EDITAR on a saved custom track
+    int deleteCustomTrackSlot = -1;     // >=0 when user taps X to delete a saved custom track
+    bool newCustomTrackPressed = false; // Create brand-new custom track in Editor
 
     int editorAddPiece = -1;     // EditorPieceType index to snap onto track end
     bool editorUndoPressed = false;

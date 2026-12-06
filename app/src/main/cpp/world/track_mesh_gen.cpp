@@ -778,7 +778,9 @@ TrackMeta Track::metaForTrack(int index) {
     }
 }
 
-void Track::buildTrack(int trackIndex, const std::vector<EditorPieceType>* customPieces) {
+void Track::buildTrack(int trackIndex,
+                       const std::vector<EditorPieceType>* customPieces,
+                       const char* customNameOverride) {
     destroy();
     trackIndex_ = (trackIndex % kTrackCount + kTrackCount) % kTrackCount;
     closedCircuit_ = false;
@@ -790,7 +792,11 @@ void Track::buildTrack(int trackIndex, const std::vector<EditorPieceType>* custo
     bool hasFinishGate = false;
     std::vector<RingPlacement> stuntRings;
 
-    trackName_ = metaForTrack(trackIndex_).name;
+    if (trackIndex_ == kCustomTrackIdx && customNameOverride && customNameOverride[0] != '\0') {
+        trackName_ = customNameOverride;
+    } else {
+        trackName_ = metaForTrack(trackIndex_).name;
+    }
 
     if (trackIndex_ == 0) {
         // ====================================================================

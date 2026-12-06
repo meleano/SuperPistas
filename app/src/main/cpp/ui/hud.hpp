@@ -9,13 +9,35 @@
 
 namespace sp {
 
+struct SavedTrackCardInfo {
+    char name[32] = {};
+    int pieceCount = 0;
+    bool validated = false;
+    bool isClosed = false;
+    float bestTimeSec = 0.0f;
+    int bestMedal = 0;
+};
+
 struct RaceHudState {
-    AppMode mode = AppMode::Racing;
-    const char* trackName = "TUTORIAL 1 - CURVAS";
+    static constexpr int kMaxSavedCustomTracks = 9;
+
+    AppMode mode = AppMode::MainMenu;
+    const char* trackName = "01 TUTORIAL 1 - CURVAS";
     float raceTimeSec = 0.0f;
     float bestTimeSec = 0.0f;
     std::array<float, Track::kTrackCount> bestTimePerTrack{};
     std::array<int, Track::kTrackCount> bestMedalPerTrack{}; // 0=none, 1=Bronze, 2=Silver, 3=Gold, 4=Author
+
+    // Main Menu, Campaign & Saved Custom Track list state
+    bool campaignMode = false;
+    int campaignCompletedCount = 0;   // 0..9 official tracks completed
+    int campaignNextTrackIdx = 0;     // Next official track to run in campaign (0..8)
+    bool trackSelectFromMenu = true;  // True if TrackSelect was opened from MainMenu
+    int trackSelectTab = 0;           // 0 = Official (9), 1 = My Tracks (savedCustomCount)
+    int savedCustomCount = 0;
+    int activeCustomSlot = -1;
+    std::array<SavedTrackCardInfo, kMaxSavedCustomTracks> savedCustomCards{};
+    bool justValidatedCustom = false;
     float speedKmh = 0.0f;
     float rpmNorm = 0.0f;
     int gear = 1;
@@ -64,7 +86,8 @@ struct RaceHudState {
 class RacingHud {
 public:
     DriveInput evaluateInput(const InputState& raw, float virtW, float virtH,
-                             AppMode mode, bool autoGas, SteerMode steerMode, bool paused, bool finished);
+                             AppMode mode, bool autoGas, SteerMode steerMode, bool paused, bool finished,
+                             int trackSelectTab, int savedCustomCount, bool hasCampaignProgress, bool canNextCampaign);
 
     void render(UiRenderer& ui, const RaceHudState& st) const;
 
@@ -86,17 +109,22 @@ private:
         Rect btnOpenTracks, btnOpenEditor;
         bool hasBrakeAlt = false;
 
+        // Main Menu overlay (left panel over live 3D hypercar showcase)
+        Rect mmCampaign, mmNewCampaign, mmTracks, mmEditor, mmLivery, mmExit;
+
         // Pause overlay
         Rect pResume, pRestart, pRespawn;
         Rect pTrack, pAudio;
-        Rect pSteer, pAuto, pCam, pQuality, pGhost, pLivery, pExit;
+        Rect pSteer, pAuto, pCam, pQuality, pGhost, pLivery, pHome, pExit;
 
         // Finish overlay
-        Rect btnFinishRetry, btnFinishTracks, btnFinishExit;
+        Rect btnFinishNext, btnFinishRetry, btnFinishTracks, btnFinishHome;
 
-        // Track selector overlay
-        Rect tsClose;
+        // Track selector overlay (2 tabs: Official 9 + My Tracks N)
+        Rect tsTabOfficial, tsTabCustom, tsHome, tsClose;
         std::array<Rect, Track::kTrackCount> tsCards;
+        std::array<Rect, RaceHudState::kMaxSavedCustomTracks> tsCustomEdit;
+        std::array<Rect, RaceHudState::kMaxSavedCustomTracks> tsCustomDelete;
         Rect tsEditCustom;
 
         // Level Editor overlay

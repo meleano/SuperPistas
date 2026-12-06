@@ -48,24 +48,45 @@ public:
     void tickFrame();
 
 private:
+    struct SavedCustomTrack {
+        uint32_t id = 1;
+        std::string name = "PISTA PROPIA 01";
+        std::vector<EditorPieceType> pieces;
+        bool validated = false;
+        float authorSec = 0.0f;
+        float bestTimeSec = 0.0f;
+        int bestMedal = 0;
+        std::vector<float> bestSplits;
+        GhostRun pbGhost;
+    };
+
     void initGameWorld();
-    void loadTrack(int trackIdx);
-    void enterEditor();
+    void enterMainMenu();
+    void loadTrack(int trackIdx, bool keepMenuMode = false);
+    void loadCustomSlotForRace(int slotIdx);
+    void enterEditor(int slotIdx = -2); // -2 = current slot, -1 = brand-new track, >=0 = saved slot
     void rebuildEditorTrack();
     void loadCustomTrackFromDisk();
-    void saveCustomTrackToDisk();
+    void saveCustomTrackToDisk(bool silentToast = false);
+    void saveCustomTracksDb();
+    void deleteCustomTrackSlot(int slotIdx);
+    void syncActiveCustomSlotToTrack();
     void loadRecordsFromDisk();
     void saveRecordsToDisk();
     void loadAllGhostsFromDisk();
     void saveGhostToDisk(int trackIdx);
+    void saveCustomSlotGhost(const SavedCustomTrack& ct);
     void invalidateCustomValidation();
     std::string encodeCustomTrackCode() const;
     bool importCustomTrackCode(const std::string& rawText);
     int totalMedalPoints() const;
+    int campaignCompletedCount() const;
+    int campaignNextTrackIdx() const;
     void cycleUnlockedLivery();
     void showEditorToast(const char* text);
     bool customTrackHasFinish() const;
     bool customTrackIsClosed() const;
+    const GhostRun& activePbGhost() const;
 
     void restartRun();
     void respawnAtCheckpoint();
@@ -102,8 +123,17 @@ private:
     ReadClipboardCallback readClipCb_;
     std::string saveDir_;
 
-    // App mode & Level Editor state
-    AppMode mode_ = AppMode::Racing;
+    // App mode, Main Menu, Campaign & Multi-Track Level Editor state
+    AppMode mode_ = AppMode::MainMenu;
+    AppMode trackSelectReturnMode_ = AppMode::MainMenu;
+    int trackSelectTab_ = 0; // 0 = Official (9), 1 = My Tracks
+    bool campaignMode_ = false;
+    bool justValidatedCustom_ = false;
+
+    std::vector<SavedCustomTrack> savedCustomTracks_;
+    uint32_t nextCustomTrackId_ = 1;
+    int editingCustomSlot_ = -1; // -1 = brand-new unsaved draft, >=0 = index in savedCustomTracks_
+    std::string customDraftName_ = "PISTA PROPIA 01";
     std::vector<EditorPieceType> customPieces_;
     CircuitClosurePlan closurePlan_{};
     bool customValidated_ = false;

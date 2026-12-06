@@ -118,7 +118,19 @@ RacingHud::Layout RacingHud::computeLayout(float vw, float vh, SteerMode mode, b
     L.btnCam       = placeRight(80.0f);
     L.btnSteerMode = placeRight(102.0f);
 
-    // 2. Pause menu centered card
+    // 2. Main Menu overlay (sleek left-side card over live 3D hypercar showcase!)
+    float mmX = 48.0f;
+    float mmW = 490.0f;
+    float mmInner = mmW - 56.0f;
+    float mmHalf = (mmInner - 14.0f) * 0.5f;
+    L.mmCampaign    = {mmX + 28.0f, 246.0f, mmInner, 74.0f};
+    L.mmNewCampaign = {mmX + 28.0f + mmInner - 122.0f, 246.0f, 122.0f, 74.0f};
+    L.mmTracks      = {mmX + 28.0f, 336.0f, mmInner, 64.0f};
+    L.mmEditor      = {mmX + 28.0f, 414.0f, mmInner, 64.0f};
+    L.mmLivery      = {mmX + 28.0f, 520.0f, mmHalf + 48.0f, 54.0f};
+    L.mmExit        = {mmX + 28.0f + mmHalf + 62.0f, 520.0f, mmHalf - 48.0f, 54.0f};
+
+    // 3. Pause menu centered card
     float cardW = 600.0f;
     float cardH = 548.0f;
     float cx = vw * 0.5f - cardW * 0.5f;
@@ -137,14 +149,16 @@ RacingHud::Layout RacingHud::computeLayout(float vw, float vh, SteerMode mode, b
     L.pQuality = {cx + 28.0f + halfW + 14.0f, cy + 316.0f, halfW, 44.0f};
     L.pGhost   = {cx + 28.0f, cy + 368.0f, halfW, 44.0f};
     L.pLivery  = {cx + 28.0f + halfW + 14.0f, cy + 368.0f, halfW, 44.0f};
-    L.pExit    = {cx + 28.0f, cy + 474.0f, innerW, 48.0f};
+    L.pHome    = {cx + 28.0f, cy + 474.0f, halfW, 48.0f};
+    L.pExit    = {cx + 28.0f + halfW + 14.0f, cy + 474.0f, halfW, 48.0f};
 
-    // 3. Finish overlay buttons
-    L.btnFinishRetry  = {vw * 0.5f - 252.0f, vh * 0.5f + 98.0f, 194.0f, 62.0f};
-    L.btnFinishTracks = {vw * 0.5f - 46.0f,  vh * 0.5f + 98.0f, 184.0f, 62.0f};
-    L.btnFinishExit   = {vw * 0.5f + 150.0f, vh * 0.5f + 98.0f, 102.0f, 62.0f};
+    // 4. Finish overlay buttons
+    L.btnFinishNext   = {vw * 0.5f - 266.0f, vh * 0.5f + 104.0f, 174.0f, 58.0f};
+    L.btnFinishRetry  = {vw * 0.5f - 82.0f,  vh * 0.5f + 104.0f, 124.0f, 58.0f};
+    L.btnFinishTracks = {vw * 0.5f + 52.0f,  vh * 0.5f + 104.0f, 106.0f, 58.0f};
+    L.btnFinishHome   = {vw * 0.5f + 168.0f, vh * 0.5f + 104.0f, 98.0f,  58.0f};
 
-    // 4. Track Selector full-screen overlay (10 circuit cards: 2 columns x 5 rows)
+    // 5. Track Selector full-screen overlay (2 tabs + 2 columns x 5 rows grid)
     float tsPadX = 48.0f;
     float tsAreaW = vw - tsPadX * 2.0f;
     float cGapX = 16.0f;
@@ -153,7 +167,11 @@ RacingHud::Layout RacingHud::computeLayout(float vw, float vh, SteerMode mode, b
     float startY = 104.0f;
     float cH = (vh - startY - 22.0f - cGapY * 4.0f) / 5.0f;
 
-    L.tsClose = {vw - tsPadX - 134.0f, 26.0f, 134.0f, 48.0f};
+    L.tsTabOfficial = {438.0f, 24.0f, 206.0f, 48.0f};
+    L.tsTabCustom   = {656.0f, 24.0f, 214.0f, 48.0f};
+    L.tsClose       = {vw - tsPadX - 124.0f, 24.0f, 124.0f, 48.0f};
+    L.tsHome        = {vw - tsPadX - 256.0f, 24.0f, 122.0f, 48.0f};
+
     for (int i = 0; i < Track::kTrackCount; ++i) {
         int col = i % 2;
         int row = i / 2;
@@ -163,6 +181,11 @@ RacingHud::Layout RacingHud::computeLayout(float vw, float vh, SteerMode mode, b
             cW,
             cH
         };
+    }
+    for (int i = 0; i < RaceHudState::kMaxSavedCustomTracks; ++i) {
+        const Rect& cr = L.tsCards[static_cast<size_t>(i)];
+        L.tsCustomDelete[static_cast<size_t>(i)] = {cr.x + cr.w - 48.0f,  cr.y + cr.h - 42.0f, 36.0f, 32.0f};
+        L.tsCustomEdit[static_cast<size_t>(i)]   = {cr.x + cr.w - 156.0f, cr.y + cr.h - 42.0f, 100.0f, 32.0f};
     }
     const Rect& customCard = L.tsCards[static_cast<size_t>(Track::kCustomTrackIdx)];
     L.tsEditCustom = {customCard.x + customCard.w - 138.0f, customCard.y + customCard.h - 46.0f, 124.0f, 36.0f};
@@ -228,24 +251,83 @@ RacingHud::Layout RacingHud::computeLayout(float vw, float vh, SteerMode mode, b
 }
 
 DriveInput RacingHud::evaluateInput(const InputState& raw, float virtW, float virtH,
-                                    AppMode mode, bool autoGas, SteerMode steerMode, bool paused, bool finished) {
+                                    AppMode mode, bool autoGas, SteerMode steerMode, bool paused, bool finished,
+                                    int trackSelectTab, int savedCustomCount, bool hasCampaignProgress, bool canNextCampaign) {
     DriveInput out{};
     Layout L = computeLayout(virtW, virtH, steerMode, autoGas);
 
     // ========================================================================
-    // MODE A: TRACK SELECTOR OVERLAY
+    // MODE 0: MAIN MENU (Live 3D Showcase)
     // ========================================================================
-    if (mode == AppMode::TrackSelect) {
+    if (mode == AppMode::MainMenu) {
         orbitPointerId_ = -1;
+        pinchPointerId_ = -1;
         for (const auto& p : raw.pointers) {
             if (!p.active || !p.justPressed) continue;
             float vx = p.x * virtW;
             float vy = p.y * virtH;
-            if (L.tsClose.contains(vx, vy)) { out.closeOverlayPressed = true; return out; }
-            if (L.tsEditCustom.contains(vx, vy)) { out.openEditorPressed = true; return out; }
-            for (int i = 0; i < Track::kTrackCount; ++i) {
-                if (L.tsCards[static_cast<size_t>(i)].contains(vx, vy)) {
-                    out.selectedTrackIndex = i;
+            if (hasCampaignProgress && L.mmNewCampaign.contains(vx, vy)) {
+                out.restartCampaignPressed = true;
+                return out;
+            }
+            if (L.mmCampaign.contains(vx, vy)) { out.startCampaignPressed = true; return out; }
+            if (L.mmTracks.contains(vx, vy))   { out.openTrackSelectPressed = true; return out; }
+            if (L.mmEditor.contains(vx, vy))   { out.openEditorPressed = true; return out; }
+            if (L.mmLivery.contains(vx, vy))   { out.liveryCyclePressed = true; return out; }
+            if (L.mmExit.contains(vx, vy))     { out.exitPressed = true; return out; }
+        }
+        return out;
+    }
+
+    // ========================================================================
+    // MODE A: TRACK SELECTOR OVERLAY (Official 9 + Saved Custom Tracks)
+    // ========================================================================
+    if (mode == AppMode::TrackSelect) {
+        orbitPointerId_ = -1;
+        pinchPointerId_ = -1;
+        for (const auto& p : raw.pointers) {
+            if (!p.active || !p.justPressed) continue;
+            float vx = p.x * virtW;
+            float vy = p.y * virtH;
+
+            if (L.tsTabOfficial.contains(vx, vy)) { out.trackSelectTab = 0; return out; }
+            if (L.tsTabCustom.contains(vx, vy))   { out.trackSelectTab = 1; return out; }
+            if (L.tsHome.contains(vx, vy))        { out.openMainMenuPressed = true; return out; }
+            if (L.tsClose.contains(vx, vy))       { out.closeOverlayPressed = true; return out; }
+
+            if (trackSelectTab == 0) {
+                if (L.tsEditCustom.contains(vx, vy)) { out.openEditorPressed = true; return out; }
+                for (int i = 0; i < Track::kOfficialTrackCount; ++i) {
+                    if (L.tsCards[static_cast<size_t>(i)].contains(vx, vy)) {
+                        out.selectedTrackIndex = i;
+                        return out;
+                    }
+                }
+                // Card #10 on Official tab opens "MIS PISTAS" tab directly!
+                if (L.tsCards[static_cast<size_t>(Track::kCustomTrackIdx)].contains(vx, vy)) {
+                    out.trackSelectTab = 1;
+                    return out;
+                }
+            } else {
+                int count = std::clamp(savedCustomCount, 0, RaceHudState::kMaxSavedCustomTracks);
+                for (int i = 0; i < count; ++i) {
+                    if (L.tsCustomDelete[static_cast<size_t>(i)].contains(vx, vy)) {
+                        out.deleteCustomTrackSlot = i;
+                        return out;
+                    }
+                    if (L.tsCustomEdit[static_cast<size_t>(i)].contains(vx, vy)) {
+                        out.editCustomTrackSlot = i;
+                        return out;
+                    }
+                    if (L.tsCards[static_cast<size_t>(i)].contains(vx, vy)) {
+                        out.selectedCustomTrackSlot = i;
+                        return out;
+                    }
+                }
+                // "+ NUEVA PISTA" card sits right after the saved custom tracks
+                int newIdx = std::min(count, Track::kTrackCount - 1);
+                if (L.tsCards[static_cast<size_t>(newIdx)].contains(vx, vy)) {
+                    out.newCustomTrackPressed = true;
                     return out;
                 }
             }
@@ -392,9 +474,10 @@ DriveInput RacingHud::evaluateInput(const InputState& raw, float virtW, float vi
 
         if (finished) {
             if (p.justPressed) {
-                if (L.btnFinishRetry.contains(vx, vy) || L.btnRestart.contains(vx, vy)) out.restartPressed = true;
+                if (canNextCampaign && L.btnFinishNext.contains(vx, vy)) out.nextCampaignTrackPressed = true;
+                else if (L.btnFinishRetry.contains(vx, vy) || L.btnRestart.contains(vx, vy)) out.restartPressed = true;
                 else if (L.btnFinishTracks.contains(vx, vy)) out.openTrackSelectPressed = true;
-                else if (L.btnFinishExit.contains(vx, vy))   out.exitPressed = true;
+                else if (L.btnFinishHome.contains(vx, vy))   out.openMainMenuPressed = true;
             }
             continue;
         }
@@ -412,6 +495,7 @@ DriveInput RacingHud::evaluateInput(const InputState& raw, float virtW, float vi
                 if (L.pQuality.contains(vx, vy)) { out.qualityTogglePressed = true; continue; }
                 if (L.pGhost.contains(vx, vy))   { out.ghostTogglePressed = true; continue; }
                 if (L.pLivery.contains(vx, vy))  { out.liveryCyclePressed = true; continue; }
+                if (L.pHome.contains(vx, vy))    { out.openMainMenuPressed = true; continue; }
                 if (L.pExit.contains(vx, vy))    { out.exitPressed = true; continue; }
             }
             continue;
@@ -509,80 +593,199 @@ void RacingHud::render(UiRenderer& ui, const RaceHudState& st) const {
     };
 
     // ========================================================================
-    // RENDER MODE A: TRACK SELECTOR SCREEN (10-Track Showcase Grid)
+    // RENDER MODE 0: MAIN MENU (Live 3D Stadium + Hypercar Showcase!)
+    // ========================================================================
+    if (st.mode == AppMode::MainMenu) {
+        // Subtle left-side dark gradient scrim so the right 3D car showcase shines!
+        float mmX = 48.0f;
+        float mmW = 490.0f;
+        ui.drawChamferRect(mmX, 34.0f, mmW, vh - 68.0f, 20.0f, {0.04f, 0.07f, 0.13f, 0.86f});
+        ui.drawRect(mmX, 34.0f, 7.0f, vh - 68.0f, accentOrange);
+        ui.drawRectOutline(mmX, 34.0f, mmW, vh - 68.0f, 2.5f, panelBorder);
+
+        // Title & tagline
+        ui.drawText("SUPERPISTAS", mmX + 28.0f, 64.0f, 5.2f, white, false);
+        ui.drawText("ESTADIO ARCADE DE PRECISION", mmX + 28.0f, 114.0f, 2.0f, accentCyan, false);
+        ui.drawRect(mmX + 28.0f, 140.0f, mmW - 56.0f, 2.5f, accentOrange);
+
+        // Campaign & garage progress strip
+        char statsBuf[72];
+        std::snprintf(statsBuf, sizeof(statsBuf), "CAMPANA %d/%d  -  MEDALLAS: %d  -  PROPIAS: %d",
+                      st.campaignCompletedCount, Track::kOfficialTrackCount,
+                      st.totalMedalPoints, st.savedCustomCount);
+        ui.drawChamferRect(mmX + 28.0f, 160.0f, mmW - 56.0f, 44.0f, 8.0f, {0.08f, 0.13f, 0.22f, 0.92f});
+        ui.drawText(statsBuf, mmX + mmW * 0.5f, 174.0f, 1.55f, accentGreen, true);
+
+        // Primary Campaign CTA (INICIAR CAMPANA vs CONTINUAR CAMPANA + NUEVA)
+        bool hasProg = (st.campaignCompletedCount > 0);
+        if (hasProg) {
+            Rect mainCamp = L.mmCampaign;
+            mainCamp.w -= (L.mmNewCampaign.w + 10.0f);
+            ui.drawChamferRect(mainCamp.x, mainCamp.y, mainCamp.w, mainCamp.h, 12.0f, {0.82f, 0.34f, 0.06f, 0.96f});
+            ui.drawRectOutline(mainCamp.x, mainCamp.y, mainCamp.w, mainCamp.h, 2.8f, {1.0f, 0.72f, 0.22f, 1.0f});
+            ui.drawText("CONTINUAR CAMPANA", mainCamp.x + mainCamp.w * 0.5f, mainCamp.y + 16.0f, 2.25f, white, true);
+            TrackMeta nextM = Track::metaForTrack(st.campaignNextTrackIdx);
+            ui.drawText(nextM.name, mainCamp.x + mainCamp.w * 0.5f, mainCamp.y + 46.0f, 1.45f, {1.0f, 0.90f, 0.72f, 0.95f}, true);
+
+            drawBtn(L.mmNewCampaign, "DESDE 01", {0.16f, 0.22f, 0.34f, 0.95f}, accentOrange, 1.75f);
+        } else {
+            ui.drawChamferRect(L.mmCampaign.x, L.mmCampaign.y, L.mmCampaign.w, L.mmCampaign.h, 12.0f, {0.82f, 0.34f, 0.06f, 0.96f});
+            ui.drawRectOutline(L.mmCampaign.x, L.mmCampaign.y, L.mmCampaign.w, L.mmCampaign.h, 2.8f, {1.0f, 0.72f, 0.22f, 1.0f});
+            ui.drawText("INICIAR CAMPANA", L.mmCampaign.x + L.mmCampaign.w * 0.5f, L.mmCampaign.y + 18.0f, 2.65f, white, true);
+            ui.drawText("9 CIRCUITOS PROGRESIVOS (TUTORIAL A EXTREMO)",
+                        L.mmCampaign.x + L.mmCampaign.w * 0.5f, L.mmCampaign.y + 48.0f, 1.40f, {1.0f, 0.90f, 0.72f, 0.95f}, true);
+        }
+
+        // Secondary main buttons
+        drawBtn(L.mmTracks, "ELEGIR PISTA  (OFICIALES Y MIS PISTAS)", {0.07f, 0.38f, 0.56f, 0.95f}, accentCyan, 1.85f);
+        drawBtn(L.mmEditor, "EDITOR DE PISTAS 3D", {0.34f, 0.14f, 0.54f, 0.95f}, {0.82f, 0.48f, 1.0f, 1.0f}, 2.15f);
+
+        // Live Livery Selector + Exit
+        const CarLivery& liv = CarVisuals::livery(st.liveryIndex);
+        char livBuf[40];
+        std::snprintf(livBuf, sizeof(livBuf), "COLOR: %s", liv.name);
+        drawBtn(L.mmLivery, livBuf, {liv.baseColor.x * 0.32f, liv.baseColor.y * 0.32f, liv.baseColor.z * 0.32f, 0.96f}, liv.baseColor, 1.75f);
+        drawBtn(L.mmExit, "SALIR", {0.42f, 0.09f, 0.10f, 0.94f}, {1.0f, 0.28f, 0.24f, 1.0f}, 2.0f);
+
+        // Subtle live showcase badge on bottom-right
+        ui.drawChamferRect(vw - 320.0f, vh - 68.0f, 276.0f, 38.0f, 8.0f, {0.04f, 0.07f, 0.13f, 0.72f});
+        ui.drawText("V1.2 - MOTOR PBR NATIVO C++20", vw - 182.0f, vh - 55.0f, 1.45f, {0.75f, 0.88f, 0.98f, 0.90f}, true);
+        return;
+    }
+
+    // ========================================================================
+    // RENDER MODE A: TRACK SELECTOR SCREEN (Official 9 + Saved Custom Tracks!)
     // ========================================================================
     if (st.mode == AppMode::TrackSelect) {
-        ui.drawRect(0, 0, vw, vh, {0.02f, 0.04f, 0.09f, 0.86f});
-        ui.drawText("SELECCIONA CIRCUITO (10 PISTAS)", 48.0f, 24.0f, 3.6f, white, false);
-        ui.drawText("DE TUTORIAL A GRAN FINAL EXTREMO + EDITOR MODULAR", 48.0f, 64.0f, 1.85f, accentCyan, false);
-        drawBtn(L.tsClose, "VOLVER", {0.14f, 0.22f, 0.34f, 0.95f}, panelBorder, 2.2f);
+        ui.drawRect(0, 0, vw, vh, {0.02f, 0.04f, 0.09f, 0.88f});
+        ui.drawText("CIRCUITOS", 48.0f, 24.0f, 3.8f, white, false);
+        ui.drawText(st.trackSelectTab == 0
+                        ? "9 PISTAS OFICIALES + ACCESO A MIS PISTAS"
+                        : "TUS PISTAS CREADAS Y VALIDADAS EN EL EDITOR",
+                    48.0f, 66.0f, 1.65f, accentCyan, false);
+
+        // Tabs: OFICIALES (9) | MIS PISTAS (N)
+        char tabCustBuf[32];
+        std::snprintf(tabCustBuf, sizeof(tabCustBuf), "MIS PISTAS (%d)", st.savedCustomCount);
+        bool onOff = (st.trackSelectTab == 0);
+        drawBtn(L.tsTabOfficial, "OFICIALES (9)",
+                onOff ? Vec4{0.08f, 0.44f, 0.62f, 0.96f} : Vec4{0.08f, 0.12f, 0.20f, 0.88f},
+                onOff ? accentCyan : panelBorder, 1.85f);
+        drawBtn(L.tsTabCustom, tabCustBuf,
+                !onOff ? Vec4{0.40f, 0.16f, 0.62f, 0.96f} : Vec4{0.08f, 0.12f, 0.20f, 0.88f},
+                !onOff ? Vec4{0.84f, 0.50f, 1.0f, 1.0f} : panelBorder, 1.85f);
+
+        drawBtn(L.tsHome,  "INICIO", {0.14f, 0.22f, 0.34f, 0.95f}, accentOrange, 2.0f);
+        drawBtn(L.tsClose, "VOLVER", {0.14f, 0.22f, 0.34f, 0.95f}, panelBorder, 2.0f);
 
         const Vec4 colGold{1.0f, 0.80f, 0.16f, 1.0f};
         const Vec4 colRed{1.0f, 0.24f, 0.34f, 1.0f};
         const Vec4 colPurple{0.78f, 0.40f, 1.0f, 1.0f};
-        const Vec4 diffColors[Track::kTrackCount] = {
-            accentGreen,  // 01 Tutorial 1
-            accentGreen,  // 02 Tutorial 2
-            accentCyan,   // 03 Estadio Sol 01
-            accentCyan,   // 04 Serpentin Peraltado
-            colGold,      // 05 Pista de Hielo
-            colGold,      // 06 Montana Rusa
-            accentOrange, // 07 Doble Wallride
-            accentOrange, // 08 Mega Loop Extremo
-            colRed,       // 09 Gran Final Extremo
-            colPurple     // 10 Mi Pista (Editor)
-        };
 
-        for (int i = 0; i < Track::kTrackCount; ++i) {
-            const Rect& r = L.tsCards[static_cast<size_t>(i)];
-            TrackMeta meta = Track::metaForTrack(i);
-            bool active = (i == st.trackIndex);
-            Vec4 col = diffColors[i];
+        if (st.trackSelectTab == 0) {
+            const Vec4 diffColors[Track::kTrackCount] = {
+                accentGreen, accentGreen, accentCyan, accentCyan, colGold,
+                colGold, accentOrange, accentOrange, colRed, colPurple
+            };
 
-            ui.drawChamferRect(r.x, r.y, r.w, r.h, 11.0f, active ? Vec4{0.10f, 0.16f, 0.26f, 0.96f} : Vec4{0.06f, 0.10f, 0.17f, 0.92f});
-            ui.drawRect(r.x, r.y, 7.0f, r.h, col);
-            ui.drawRectOutline(r.x, r.y, r.w, r.h, active ? 3.2f : 1.8f, active ? col : panelBorder);
+            for (int i = 0; i < Track::kOfficialTrackCount; ++i) {
+                const Rect& r = L.tsCards[static_cast<size_t>(i)];
+                TrackMeta meta = Track::metaForTrack(i);
+                bool active = (!st.trackSelectFromMenu && i == st.trackIndex);
+                Vec4 col = diffColors[i];
 
-            // Top-left Track Title
-            ui.drawText(meta.name, r.x + 18.0f, r.y + 14.0f, 2.05f, white, false);
+                ui.drawChamferRect(r.x, r.y, r.w, r.h, 11.0f, active ? Vec4{0.10f, 0.16f, 0.26f, 0.96f} : Vec4{0.06f, 0.10f, 0.17f, 0.92f});
+                ui.drawRect(r.x, r.y, 7.0f, r.h, col);
+                ui.drawRectOutline(r.x, r.y, r.w, r.h, active ? 3.2f : 1.8f, active ? col : panelBorder);
 
-            // Top-right Difficulty Badge
-            float badgeW = 112.0f;
-            float badgeX = r.x + r.w - badgeW - 14.0f;
-            ui.drawChamferRect(badgeX, r.y + 11.0f, badgeW, 24.0f, 5.0f, {col.x * 0.28f, col.y * 0.28f, col.z * 0.28f, 0.96f});
-            ui.drawText(meta.difficulty, badgeX + badgeW * 0.5f, r.y + 17.0f, 1.55f, col, true);
+                ui.drawText(meta.name, r.x + 18.0f, r.y + 14.0f, 2.05f, white, false);
 
-            // Middle-left Component Showcase Subtitle
-            ui.drawText(meta.subtitle, r.x + 18.0f, r.y + 46.0f, 1.50f, {0.74f, 0.83f, 0.94f, 0.94f}, false);
+                float badgeW = 112.0f;
+                float badgeX = r.x + r.w - badgeW - 14.0f;
+                ui.drawChamferRect(badgeX, r.y + 11.0f, badgeW, 24.0f, 5.0f, {col.x * 0.28f, col.y * 0.28f, col.z * 0.28f, 0.96f});
+                ui.drawText(meta.difficulty, badgeX + badgeW * 0.5f, r.y + 17.0f, 1.55f, col, true);
 
-            // Bottom-left Personal Best + Medal Tier or Active status
-            float pb = st.bestTimePerTrack[static_cast<size_t>(i)];
-            int medalTier = st.bestMedalPerTrack[static_cast<size_t>(i)];
-            if (pb > 0.0f) {
-                char tb[24], pbLine[64];
-                formatRaceTime(pb, tb, sizeof(tb));
-                const char* mTag = "";
-                Vec4 mCol = accentGreen;
-                if (medalTier == 4)      { mTag = " [AUTOR]";  mCol = accentGreen; }
-                else if (medalTier == 3) { mTag = " [ORO]";    mCol = colGold; }
-                else if (medalTier == 2) { mTag = " [PLATA]";  mCol = {0.82f, 0.88f, 0.96f, 1.0f}; }
-                else if (medalTier == 1) { mTag = " [BRONCE]"; mCol = {0.88f, 0.52f, 0.24f, 1.0f}; }
-                if (meta.isCustom && st.customValidated) {
-                    std::snprintf(pbLine, sizeof(pbLine), "VALIDADA %s%s", tb, mTag);
-                } else {
+                ui.drawText(meta.subtitle, r.x + 18.0f, r.y + 46.0f, 1.50f, {0.74f, 0.83f, 0.94f, 0.94f}, false);
+
+                float pb = st.bestTimePerTrack[static_cast<size_t>(i)];
+                int medalTier = st.bestMedalPerTrack[static_cast<size_t>(i)];
+                if (pb > 0.0f) {
+                    char tb[24], pbLine[64];
+                    formatRaceTime(pb, tb, sizeof(tb));
+                    const char* mTag = "";
+                    Vec4 mCol = accentGreen;
+                    if (medalTier == 4)      { mTag = " [AUTOR]";  mCol = accentGreen; }
+                    else if (medalTier == 3) { mTag = " [ORO]";    mCol = colGold; }
+                    else if (medalTier == 2) { mTag = " [PLATA]";  mCol = {0.82f, 0.88f, 0.96f, 1.0f}; }
+                    else if (medalTier == 1) { mTag = " [BRONCE]"; mCol = {0.88f, 0.52f, 0.24f, 1.0f}; }
                     std::snprintf(pbLine, sizeof(pbLine), "MEJOR: %s%s", tb, mTag);
+                    ui.drawText(pbLine, r.x + 18.0f, r.y + r.h - 28.0f, 1.65f, mCol, false);
+                } else {
+                    ui.drawText(active ? "CIRCUITO ACTUAL" : "TOCA PARA CORRER", r.x + 18.0f, r.y + r.h - 28.0f, 1.55f, col, false);
                 }
-                ui.drawText(pbLine, r.x + 18.0f, r.y + r.h - 28.0f, 1.65f, mCol, false);
-            } else if (meta.isCustom) {
-                ui.drawText(st.customValidated ? "VALIDADA - TOCA PARA CORRER" : "SIN VALIDAR - COMPLETA PARA AUTOR",
-                            r.x + 18.0f, r.y + r.h - 28.0f, 1.45f, st.customValidated ? accentGreen : accentOrange, false);
-            } else {
-                ui.drawText(active ? "CIRCUITO ACTUAL" : "TOCA PARA CORRER", r.x + 18.0f, r.y + r.h - 28.0f, 1.55f, col, false);
             }
 
-            if (meta.isCustom) {
-                drawBtn(L.tsEditCustom, "EDITAR", {0.42f, 0.18f, 0.65f, 0.96f}, {0.82f, 0.50f, 1.0f, 1.0f}, 1.85f);
+            // Card #10: Gateway to MIS PISTAS & Editor
+            const Rect& cr = L.tsCards[static_cast<size_t>(Track::kCustomTrackIdx)];
+            ui.drawChamferRect(cr.x, cr.y, cr.w, cr.h, 11.0f, {0.11f, 0.08f, 0.20f, 0.95f});
+            ui.drawRect(cr.x, cr.y, 7.0f, cr.h, colPurple);
+            ui.drawRectOutline(cr.x, cr.y, cr.w, cr.h, 2.2f, colPurple);
+            ui.drawText("10 MIS PISTAS Y EDITOR", cr.x + 18.0f, cr.y + 14.0f, 2.05f, white, false);
+            char cSub[64];
+            std::snprintf(cSub, sizeof(cSub), "%d PISTAS GUARDADAS - TOCA PARA VER LISTADO", st.savedCustomCount);
+            ui.drawText(cSub, cr.x + 18.0f, cr.y + 46.0f, 1.50f, {0.84f, 0.78f, 0.96f, 0.94f}, false);
+            ui.drawText("CREA, VALIDA Y GUARDA NUEVOS CIRCUITOS", cr.x + 18.0f, cr.y + cr.h - 28.0f, 1.50f, colPurple, false);
+            drawBtn(L.tsEditCustom, "EDITOR", {0.42f, 0.18f, 0.65f, 0.96f}, {0.82f, 0.50f, 1.0f, 1.0f}, 1.85f);
+        } else {
+            // TAB 1: MIS PISTAS (All user-created & validated circuits + "+ NUEVA PISTA" card!)
+            int count = std::clamp(st.savedCustomCount, 0, RaceHudState::kMaxSavedCustomTracks);
+            for (int i = 0; i < count; ++i) {
+                const Rect& r = L.tsCards[static_cast<size_t>(i)];
+                const SavedTrackCardInfo& info = st.savedCustomCards[static_cast<size_t>(i)];
+                bool active = (!st.trackSelectFromMenu && st.trackIndex == Track::kCustomTrackIdx && st.activeCustomSlot == i);
+                Vec4 col = info.validated ? accentGreen : accentOrange;
+
+                ui.drawChamferRect(r.x, r.y, r.w, r.h, 11.0f, active ? Vec4{0.10f, 0.18f, 0.26f, 0.96f} : Vec4{0.06f, 0.10f, 0.17f, 0.92f});
+                ui.drawRect(r.x, r.y, 7.0f, r.h, col);
+                ui.drawRectOutline(r.x, r.y, r.w, r.h, active ? 3.2f : 1.8f, active ? col : colPurple);
+
+                ui.drawText(info.name, r.x + 18.0f, r.y + 14.0f, 2.05f, white, false);
+
+                float badgeW = 116.0f;
+                float badgeX = r.x + r.w - badgeW - 14.0f;
+                ui.drawChamferRect(badgeX, r.y + 11.0f, badgeW, 24.0f, 5.0f, {col.x * 0.28f, col.y * 0.28f, col.z * 0.28f, 0.96f});
+                ui.drawText(info.validated ? "VALIDADA" : "BORRADOR", badgeX + badgeW * 0.5f, r.y + 17.0f, 1.50f, col, true);
+
+                char sub[64];
+                std::snprintf(sub, sizeof(sub), "%d PIEZAS  -  %s",
+                              info.pieceCount, info.isClosed ? "CIRCUITO 3 VUELTAS" : "SPRINT A->B");
+                ui.drawText(sub, r.x + 18.0f, r.y + 46.0f, 1.50f, {0.76f, 0.85f, 0.95f, 0.94f}, false);
+
+                if (info.bestTimeSec > 0.0f) {
+                    char tb[24], pbLine[64];
+                    formatRaceTime(info.bestTimeSec, tb, sizeof(tb));
+                    const char* mTag = (info.bestMedal == 4) ? " [AUTOR]" : (info.bestMedal == 3 ? " [ORO]" : "");
+                    std::snprintf(pbLine, sizeof(pbLine), "MEJOR: %s%s", tb, mTag);
+                    ui.drawText(pbLine, r.x + 18.0f, r.y + r.h - 28.0f, 1.60f, accentGreen, false);
+                } else {
+                    ui.drawText("TOCA PARA CORRER Y VALIDAR", r.x + 18.0f, r.y + r.h - 28.0f, 1.48f, accentCyan, false);
+                }
+
+                drawBtn(L.tsCustomEdit[static_cast<size_t>(i)], "EDITAR", {0.36f, 0.16f, 0.56f, 0.95f}, colPurple, 1.55f);
+                drawBtn(L.tsCustomDelete[static_cast<size_t>(i)], "X", {0.42f, 0.10f, 0.12f, 0.94f}, {1.0f, 0.34f, 0.30f, 1.0f}, 1.75f);
             }
+
+            // "+ NUEVA PISTA" card (always visible right after saved slots!)
+            int newIdx = std::min(count, Track::kTrackCount - 1);
+            const Rect& nr = L.tsCards[static_cast<size_t>(newIdx)];
+            ui.drawChamferRect(nr.x, nr.y, nr.w, nr.h, 11.0f, {0.08f, 0.22f, 0.28f, 0.94f});
+            ui.drawRect(nr.x, nr.y, 7.0f, nr.h, accentCyan);
+            ui.drawRectOutline(nr.x, nr.y, nr.w, nr.h, 2.4f, accentCyan);
+            ui.drawText("+ CREAR NUEVA PISTA", nr.x + 20.0f, nr.y + 22.0f, 2.2f, white, false);
+            ui.drawText(count < RaceHudState::kMaxSavedCustomTracks
+                            ? "ABRE UN LIENZO NUEVO EN EL EDITOR 3D Y GUARDALA AL VALIDAR"
+                            : "LIMITE 9 PISTAS - BORRA UNA CON X PARA ANADIR MAS",
+                        nr.x + 20.0f, nr.y + 60.0f, 1.45f, accentCyan, false);
         }
         return;
     }
@@ -934,45 +1137,61 @@ void RacingHud::render(UiRenderer& ui, const RaceHudState& st) const {
         }
         ui.drawText(progBuf, vw * 0.5f, cy + 432.0f, 1.6f, {0.82f, 0.90f, 1.0f, 0.92f}, true);
 
-        drawBtn(L.pExit, "SALIR DEL JUEGO", {0.42f, 0.09f, 0.10f, 0.94f}, {1.0f, 0.28f, 0.24f, 1.0f}, 2.0f);
+        drawBtn(L.pHome, "MENU INICIO", {0.10f, 0.24f, 0.36f, 0.94f}, accentCyan, 1.95f);
+        drawBtn(L.pExit, "SALIR", {0.42f, 0.09f, 0.10f, 0.94f}, {1.0f, 0.28f, 0.24f, 1.0f}, 1.95f);
     }
 
     // 6. Finish Overlay
     if (st.finished) {
         ui.drawRect(0, 0, vw, vh, {0.02f, 0.04f, 0.09f, 0.58f});
-        float cardW = 550.0f;
-        float cardH = 360.0f;
+        float cardW = 580.0f;
+        float cardH = 382.0f;
         float cx = vw * 0.5f - cardW * 0.5f;
         float cy = vh * 0.5f - cardH * 0.5f;
 
-        ui.drawChamferRect(cx, cy, cardW, cardH, 18.0f, {0.06f, 0.10f, 0.18f, 0.94f});
+        ui.drawChamferRect(cx, cy, cardW, cardH, 18.0f, {0.06f, 0.10f, 0.18f, 0.95f});
         ui.drawRectOutline(cx, cy, cardW, cardH, 3.0f, accentCyan);
 
         Vec4 medalCol;
         const char* medalTxt = medalNameForTime(st.finishTimeSec, st.medals, medalCol);
-        ui.drawText("META COMPLETADA!", vw * 0.5f, cy + 28.0f, 3.5f, accentCyan, true);
-        ui.drawText(medalTxt, vw * 0.5f, cy + 72.0f, 3.2f, medalCol, true);
+        ui.drawText("META COMPLETADA!", vw * 0.5f, cy + 24.0f, 3.5f, accentCyan, true);
+        ui.drawText(medalTxt, vw * 0.5f, cy + 66.0f, 3.1f, medalCol, true);
 
         char finBuf[32];
         formatRaceTime(st.finishTimeSec, finBuf, sizeof(finBuf));
-        ui.drawText(finBuf, vw * 0.5f, cy + 122.0f, 6.5f, white, true);
+        ui.drawText(finBuf, vw * 0.5f, cy + 114.0f, 6.2f, white, true);
 
         char targetsBuf[96];
         std::snprintf(targetsBuf, sizeof(targetsBuf), "AUTOR %.2f  ORO %.2f  PLATA %.2f",
                       st.medals.authorSec, st.medals.goldSec, st.medals.silverSec);
-        ui.drawText(targetsBuf, vw * 0.5f, cy + 196.0f, 2.0f, {0.76f, 0.84f, 0.94f, 0.95f}, true);
+        ui.drawText(targetsBuf, vw * 0.5f, cy + 186.0f, 1.95f, {0.76f, 0.84f, 0.94f, 0.95f}, true);
 
-        if (st.bestTimeSec > 0.0f) {
+        if (st.justValidatedCustom) {
+            ui.drawText("VALIDADA Y GUARDADA EN MIS PISTAS!", vw * 0.5f, cy + 216.0f, 2.0f, accentGreen, true);
+        } else if (st.bestTimeSec > 0.0f) {
             char pbBuf[48];
             char pbTime[24];
             formatRaceTime(st.bestTimeSec, pbTime, sizeof(pbTime));
             std::snprintf(pbBuf, sizeof(pbBuf), "MEJOR TIEMPO: %s", pbTime);
-            ui.drawText(pbBuf, vw * 0.5f, cy + 226.0f, 2.3f, accentGreen, true);
+            ui.drawText(pbBuf, vw * 0.5f, cy + 216.0f, 2.2f, accentGreen, true);
         }
 
-        drawBtn(L.btnFinishRetry,  "REPETIR", {0.82f, 0.34f, 0.06f, 0.96f}, accentOrange, 2.3f);
-        drawBtn(L.btnFinishTracks, "PISTAS",  {0.08f, 0.50f, 0.72f, 0.95f}, accentCyan, 2.2f);
-        drawBtn(L.btnFinishExit,   "SALIR",   {0.42f, 0.09f, 0.10f, 0.94f}, {1.0f, 0.28f, 0.24f, 1.0f}, 2.1f);
+        bool canNext = st.campaignMode && (st.trackIndex < Track::kOfficialTrackCount - 1);
+        if (canNext) {
+            drawBtn(L.btnFinishNext,   "SIGUIENTE >", {0.08f, 0.56f, 0.30f, 0.96f}, accentGreen, 2.0f);
+            drawBtn(L.btnFinishRetry,  "REPETIR",     {0.78f, 0.32f, 0.06f, 0.95f}, accentOrange, 1.85f);
+            drawBtn(L.btnFinishTracks, "PISTAS",      {0.08f, 0.46f, 0.68f, 0.95f}, accentCyan, 1.85f);
+            drawBtn(L.btnFinishHome,   "INICIO",      {0.18f, 0.24f, 0.36f, 0.94f}, panelBorder, 1.85f);
+        } else {
+            Rect rRetry{cx + 28.0f, cy + cardH - 80.0f, 186.0f, 58.0f};
+            Rect rTracks{cx + 226.0f, cy + cardH - 80.0f, 174.0f, 58.0f};
+            Rect rHome{cx + 412.0f, cy + cardH - 80.0f, 140.0f, 58.0f};
+            // Match hit boxes cleanly when canNext is false!
+            drawBtn(L.btnFinishRetry,  "REPETIR", {0.78f, 0.32f, 0.06f, 0.95f}, accentOrange, 1.85f);
+            drawBtn(L.btnFinishTracks, "PISTAS",  {0.08f, 0.46f, 0.68f, 0.95f}, accentCyan, 1.85f);
+            drawBtn(L.btnFinishHome,   "INICIO",  {0.18f, 0.24f, 0.36f, 0.94f}, panelBorder, 1.85f);
+            (void)rRetry; (void)rTracks; (void)rHome;
+        }
     }
 }
 

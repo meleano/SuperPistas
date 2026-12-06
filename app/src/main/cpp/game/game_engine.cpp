@@ -133,30 +133,92 @@ void GameEngine::initGameWorld() {
     loadCustomTrackFromDisk();
     loadRecordsFromDisk();
     loadAllGhostsFromDisk();
-    loadTrack(currentTrackIdx_);
+    enterMainMenu();
     worldBuilt_ = true;
 }
 
+void GameEngine::enterMainMenu() {
+    paused_ = false;
+    raceFinished_ = false;
+    justValidatedCustom_ = false;
+    // Load the next campaign circuit in the background as a live 3D showcase!
+    int showcaseIdx = std::clamp(campaignNextTrackIdx(), 0, Track::kOfficialTrackCount - 1);
+    loadTrack(showcaseIdx, true);
+    mode_ = AppMode::MainMenu;
+}
+
 void GameEngine::loadCustomTrackFromDisk() {
-    customPieces_.clear();
+    savedCustomTracks_.clear();
+    nextCustomTrackId_ = 1;
+
+    bool loadedDb = false;
     if (!saveDir_.empty()) {
-        std::string path = saveDir_ + "/custom_track.spista";
-        FILE* f = std::fopen(path.c_str(), "r");
+        std::string dbPath = saveDir_ + "/custom_tracks.spdb";
+        FILE* f = std::fopen(dbPath.c_str(), "r");
         if (f) {
-            int val = 0;
-            while (std::fscanf(f, "%d", &val) == 1) {
-                if (val >= 0 && val < static_cast<int>(EditorPieceType::Count)) {
-                    customPieces_.push_back(static_cast<EditorPieceType>(val));
+            char hdr[16] = {};
+            uint32_t nextId = 1;
+            int count = 0;
+            if (std::fscanf(f, "%15s %u %d", hdr, &nextId, &count) == 3 && std::string(hdr) == "SPDB1") {
+                nextCustomTrackId_ = std::max(1u, nextId);
+                count = std::clamp(count, 0, RaceHudState::kMaxSavedCustomTracks);
+                for (int i = 0; i < count; ++i) {
+                    SavedCustomTrack ct;
+                    int valFlag = 0, pieceCount = 0;
+                    if (std::fscanf(f, "%u %d %f %f %d %d",
+                                    &ct.id, &valFlag, &ct.authorSec, &ct.bestTimeSec, &ct.bestMedal, &pieceCount) != 6) {
+                        break;
+                    }
+                    ct.validated = (valFlag != 0);
+                    pieceCount = std::clamp(pieceCount, 0, 64);
+                    ct.pieces.reserve(static_cast<size_t>(pieceCount));
+                    for (int p = 0; p < pieceCount; ++p) {
+                        int pv = 0;
+                        if (std::fscanf(f, "%d", &pv) == 1 && pv >= 0 && pv < static_cast<int>(EditorPieceType::Count)) {
+                            ct.pieces.push_back(static_cast<EditorPieceType>(pv));
+                        }
+                    }
+                    char nameBuf[32];
+                    std::snprintf(nameBuf, sizeof(nameBuf), "PISTA PROPIA %02u", ct.id);
+                    ct.name = nameBuf;
+                    if (ct.id >= nextCustomTrackId_) nextCustomTrackId_ = ct.id + 1;
+                    savedCustomTracks_.push_back(std::move(ct));
                 }
+                loadedDb = true;
+                SP_LOGI("Loaded %zu saved custom tracks from %s", savedCustomTracks_.size(), dbPath.c_str());
             }
             std::fclose(f);
-            SP_LOGI("Loaded custom track (%zu pieces) from %s", customPieces_.size(), path.c_str());
+        }
+
+        // One-time migration from legacy single custom_track.spista
+        if (!loadedDb) {
+            std::string legacyPath = saveDir_ + "/custom_track.spista";
+            FILE* lf = std::fopen(legacyPath.c_str(), "r");
+            if (lf) {
+                SavedCustomTrack ct;
+                ct.id = nextCustomTrackId_++;
+                ct.name = "PISTA PROPIA 01";
+                int val = 0;
+                while (std::fscanf(lf, "%d", &val) == 1) {
+                    if (val >= 0 && val < static_cast<int>(EditorPieceType::Count)) {
+                        ct.pieces.push_back(static_cast<EditorPieceType>(val));
+                    }
+                }
+                std::fclose(lf);
+                if (!ct.pieces.empty()) {
+                    savedCustomTracks_.push_back(std::move(ct));
+                    saveCustomTracksDb();
+                }
+            }
         }
     }
 
-    // Seed a fun starter custom circuit if no saved track exists yet
-    if (customPieces_.empty()) {
-        customPieces_ = {
+    // Seed a fun starter custom circuit if no saved tracks exist yet
+    if (savedCustomTracks_.empty()) {
+        SavedCustomTrack starter;
+        starter.id = nextCustomTrackId_++;
+        starter.name = "PISTA PROPIA 01";
+        starter.pieces = {
             EditorPieceType::Boost,
             EditorPieceType::BankRight,
             EditorPieceType::Checkpoint,
@@ -165,21 +227,108 @@ void GameEngine::loadCustomTrackFromDisk() {
             EditorPieceType::Tunnel,
             EditorPieceType::Finish
         };
+        savedCustomTracks_.push_back(std::move(starter));
+    }
+
+    editingCustomSlot_ = 0;
+    syncActiveCustomSlotToTrack();
+}
+
+void GameEngine::syncActiveCustomSlotToTrack() {
+    if (editingCustomSlot_ >= 0 && editingCustomSlot_ < static_cast<int>(savedCustomTracks_.size())) {
+        const auto& ct = savedCustomTracks_[static_cast<size_t>(editingCustomSlot_)];
+        customDraftName_ = ct.name;
+        customPieces_ = ct.pieces;
+        customValidated_ = ct.validated;
+        customAuthorSec_ = ct.authorSec;
+        bestTimePerTrack_[Track::kCustomTrackIdx] = ct.bestTimeSec;
+        bestMedalPerTrack_[Track::kCustomTrackIdx] = ct.bestMedal;
+        bestSplitsPerTrack_[Track::kCustomTrackIdx] = ct.bestSplits;
+    } else {
+        char nb[32];
+        std::snprintf(nb, sizeof(nb), "PISTA PROPIA %02u", nextCustomTrackId_);
+        customDraftName_ = nb;
+        bestTimePerTrack_[Track::kCustomTrackIdx] = 0.0f;
+        bestMedalPerTrack_[Track::kCustomTrackIdx] = 0;
+        bestSplitsPerTrack_[Track::kCustomTrackIdx].clear();
     }
 }
 
-void GameEngine::saveCustomTrackToDisk() {
+void GameEngine::saveCustomTracksDb() {
     if (saveDir_.empty()) return;
-    std::string path = saveDir_ + "/custom_track.spista";
-    FILE* f = std::fopen(path.c_str(), "w");
-    if (f) {
-        for (size_t i = 0; i < customPieces_.size(); ++i) {
-            std::fprintf(f, "%d%s", static_cast<int>(customPieces_[i]), (i + 1 < customPieces_.size()) ? " " : "\n");
+    std::string dbPath = saveDir_ + "/custom_tracks.spdb";
+    FILE* f = std::fopen(dbPath.c_str(), "w");
+    if (!f) return;
+    std::fprintf(f, "SPDB1 %u %zu\n", nextCustomTrackId_, savedCustomTracks_.size());
+    for (const auto& ct : savedCustomTracks_) {
+        std::fprintf(f, "%u %d %.3f %.3f %d %zu",
+                     ct.id, ct.validated ? 1 : 0, ct.authorSec, ct.bestTimeSec, ct.bestMedal, ct.pieces.size());
+        for (EditorPieceType p : ct.pieces) {
+            std::fprintf(f, " %d", static_cast<int>(p));
         }
-        std::fclose(f);
-        showEditorToast("CIRCUITO GUARDADO!");
-        SP_LOGI("Saved custom track (%zu pieces) to %s", customPieces_.size(), path.c_str());
+        std::fprintf(f, "\n");
     }
+    std::fclose(f);
+}
+
+void GameEngine::saveCustomTrackToDisk(bool silentToast) {
+    if (customPieces_.empty()) {
+        if (!silentToast) showEditorToast("ANADE PIEZAS ANTES DE GUARDAR");
+        return;
+    }
+    if (editingCustomSlot_ >= 0 && editingCustomSlot_ < static_cast<int>(savedCustomTracks_.size())) {
+        auto& ct = savedCustomTracks_[static_cast<size_t>(editingCustomSlot_)];
+        ct.pieces = customPieces_;
+        ct.validated = customValidated_;
+        ct.authorSec = customAuthorSec_;
+        ct.bestTimeSec = bestTimePerTrack_[Track::kCustomTrackIdx];
+        ct.bestMedal = bestMedalPerTrack_[Track::kCustomTrackIdx];
+        ct.bestSplits = bestSplitsPerTrack_[Track::kCustomTrackIdx];
+    } else {
+        if (savedCustomTracks_.size() >= static_cast<size_t>(RaceHudState::kMaxSavedCustomTracks)) {
+            if (!silentToast) showEditorToast("LISTADO LLENO (9) - BORRA UNA EN MIS PISTAS");
+            return;
+        }
+        SavedCustomTrack ct;
+        ct.id = nextCustomTrackId_++;
+        char nb[32];
+        std::snprintf(nb, sizeof(nb), "PISTA PROPIA %02u", ct.id);
+        ct.name = nb;
+        ct.pieces = customPieces_;
+        ct.validated = customValidated_;
+        ct.authorSec = customAuthorSec_;
+        ct.bestTimeSec = bestTimePerTrack_[Track::kCustomTrackIdx];
+        ct.bestMedal = bestMedalPerTrack_[Track::kCustomTrackIdx];
+        ct.bestSplits = bestSplitsPerTrack_[Track::kCustomTrackIdx];
+        customDraftName_ = ct.name;
+        savedCustomTracks_.push_back(std::move(ct));
+        editingCustomSlot_ = static_cast<int>(savedCustomTracks_.size()) - 1;
+    }
+
+    saveCustomTracksDb();
+    if (!silentToast) {
+        showEditorToast(customValidated_ ? "GUARDADA EN MIS PISTAS (VALIDADA)!" : "GUARDADA EN MIS PISTAS (BORRADOR)");
+    }
+    SP_LOGI("Saved custom track slot %d (%zu pieces, total saved=%zu)",
+            editingCustomSlot_, customPieces_.size(), savedCustomTracks_.size());
+}
+
+void GameEngine::deleteCustomTrackSlot(int slotIdx) {
+    if (slotIdx < 0 || slotIdx >= static_cast<int>(savedCustomTracks_.size())) return;
+    if (!saveDir_.empty()) {
+        char gpath[512];
+        std::snprintf(gpath, sizeof(gpath), "%s/ghost_c%u.spg", saveDir_.c_str(), savedCustomTracks_[static_cast<size_t>(slotIdx)].id);
+        std::remove(gpath);
+    }
+    savedCustomTracks_.erase(savedCustomTracks_.begin() + slotIdx);
+    if (editingCustomSlot_ == slotIdx) {
+        editingCustomSlot_ = savedCustomTracks_.empty() ? -1 : 0;
+        if (editingCustomSlot_ >= 0) syncActiveCustomSlotToTrack();
+        else { customPieces_.clear(); customValidated_ = false; customAuthorSec_ = 0.0f; }
+    } else if (editingCustomSlot_ > slotIdx) {
+        --editingCustomSlot_;
+    }
+    saveCustomTracksDb();
 }
 
 void GameEngine::showEditorToast(const char* text) {
@@ -190,17 +339,47 @@ void GameEngine::showEditorToast(const char* text) {
 void GameEngine::invalidateCustomValidation() {
     customValidated_ = false;
     customAuthorSec_ = 0.0f;
+    justValidatedCustom_ = false;
     bestTimePerTrack_[Track::kCustomTrackIdx] = 0.0f;
     bestMedalPerTrack_[Track::kCustomTrackIdx] = 0;
     bestSplitsPerTrack_[Track::kCustomTrackIdx].clear();
     pbGhosts_[Track::kCustomTrackIdx].clear();
+    if (editingCustomSlot_ >= 0 && editingCustomSlot_ < static_cast<int>(savedCustomTracks_.size())) {
+        auto& ct = savedCustomTracks_[static_cast<size_t>(editingCustomSlot_)];
+        ct.validated = false;
+        ct.authorSec = 0.0f;
+        ct.bestTimeSec = 0.0f;
+        ct.bestMedal = 0;
+        ct.bestSplits.clear();
+        ct.pbGhost.clear();
+    }
     saveRecordsToDisk();
 }
 
 int GameEngine::totalMedalPoints() const {
     int sum = 0;
-    for (int m : bestMedalPerTrack_) sum += std::clamp(m, 0, 4);
+    for (int i = 0; i < Track::kOfficialTrackCount; ++i) {
+        sum += std::clamp(bestMedalPerTrack_[static_cast<size_t>(i)], 0, 4);
+    }
+    for (const auto& ct : savedCustomTracks_) {
+        if (ct.validated) sum += std::clamp(ct.bestMedal, 0, 4);
+    }
     return sum;
+}
+
+int GameEngine::campaignCompletedCount() const {
+    int cnt = 0;
+    for (int i = 0; i < Track::kOfficialTrackCount; ++i) {
+        if (bestTimePerTrack_[static_cast<size_t>(i)] > 0.0f) ++cnt;
+    }
+    return cnt;
+}
+
+int GameEngine::campaignNextTrackIdx() const {
+    for (int i = 0; i < Track::kOfficialTrackCount; ++i) {
+        if (bestTimePerTrack_[static_cast<size_t>(i)] <= 0.0f) return i;
+    }
+    return Track::kOfficialTrackCount - 1;
 }
 
 void GameEngine::cycleUnlockedLivery() {
@@ -315,6 +494,18 @@ void GameEngine::loadRecordsFromDisk() {
                 }
             }
         }
+        // Preserve active saved custom track slot stats over legacy slot-9 entries
+        if (!savedCustomTracks_.empty() && editingCustomSlot_ >= 0) {
+            auto& ct0 = savedCustomTracks_[static_cast<size_t>(editingCustomSlot_)];
+            if (!ct0.validated && valFlag != 0 && authSec > 1.0f) {
+                ct0.validated = true;
+                ct0.authorSec = authSec;
+                ct0.bestTimeSec = bestTimePerTrack_[Track::kCustomTrackIdx];
+                ct0.bestMedal = bestMedalPerTrack_[Track::kCustomTrackIdx];
+                saveCustomTracksDb();
+            }
+            syncActiveCustomSlotToTrack();
+        }
         // Ensure selected livery is unlocked
         if (CarVisuals::livery(liveryIndex_).medalsRequired > totalMedalPoints()) {
             liveryIndex_ = 0;
@@ -356,6 +547,11 @@ void GameEngine::loadAllGhostsFromDisk() {
         std::snprintf(path, sizeof(path), "%s/ghost_%d.spg", saveDir_.c_str(), i);
         pbGhosts_[static_cast<size_t>(i)].loadFromFile(path);
     }
+    for (auto& ct : savedCustomTracks_) {
+        char path[512];
+        std::snprintf(path, sizeof(path), "%s/ghost_c%u.spg", saveDir_.c_str(), ct.id);
+        ct.pbGhost.loadFromFile(path);
+    }
 }
 
 void GameEngine::saveGhostToDisk(int trackIdx) {
@@ -363,6 +559,21 @@ void GameEngine::saveGhostToDisk(int trackIdx) {
     char path[512];
     std::snprintf(path, sizeof(path), "%s/ghost_%d.spg", saveDir_.c_str(), trackIdx);
     pbGhosts_[static_cast<size_t>(trackIdx)].saveToFile(path);
+}
+
+void GameEngine::saveCustomSlotGhost(const SavedCustomTrack& ct) {
+    if (saveDir_.empty()) return;
+    char path[512];
+    std::snprintf(path, sizeof(path), "%s/ghost_c%u.spg", saveDir_.c_str(), ct.id);
+    ct.pbGhost.saveToFile(path);
+}
+
+const GhostRun& GameEngine::activePbGhost() const {
+    if (currentTrackIdx_ == Track::kCustomTrackIdx &&
+        editingCustomSlot_ >= 0 && editingCustomSlot_ < static_cast<int>(savedCustomTracks_.size())) {
+        return savedCustomTracks_[static_cast<size_t>(editingCustomSlot_)].pbGhost;
+    }
+    return pbGhosts_[static_cast<size_t>(currentTrackIdx_)];
 }
 
 bool GameEngine::customTrackHasFinish() const {
@@ -379,9 +590,10 @@ bool GameEngine::customTrackIsClosed() const {
     return false;
 }
 
-void GameEngine::loadTrack(int trackIdx) {
+void GameEngine::loadTrack(int trackIdx, bool keepMenuMode) {
     currentTrackIdx_ = (trackIdx % Track::kTrackCount + Track::kTrackCount) % Track::kTrackCount;
-    track_.buildTrack(currentTrackIdx_, &customPieces_);
+    const char* nameOvr = (currentTrackIdx_ == Track::kCustomTrackIdx) ? customDraftName_.c_str() : nullptr;
+    track_.buildTrack(currentTrackIdx_, &customPieces_, nameOvr);
     if (currentTrackIdx_ == Track::kCustomTrackIdx && customValidated_ && customAuthorSec_ > 1.0f) {
         track_.setCustomAuthorTime(customAuthorSec_);
     }
@@ -398,13 +610,39 @@ void GameEngine::loadTrack(int trackIdx) {
     skidWriteIdx_ = 0;
     particles_.clear();
 
-    mode_ = AppMode::Racing;
+    if (!keepMenuMode) {
+        mode_ = AppMode::Racing;
+    }
     restartRun();
 }
 
-void GameEngine::enterEditor() {
+void GameEngine::loadCustomSlotForRace(int slotIdx) {
+    if (slotIdx < 0 || slotIdx >= static_cast<int>(savedCustomTracks_.size())) return;
+    editingCustomSlot_ = slotIdx;
+    syncActiveCustomSlotToTrack();
+    campaignMode_ = false;
+    loadTrack(Track::kCustomTrackIdx);
+}
+
+void GameEngine::enterEditor(int slotIdx) {
+    if (slotIdx == -1) {
+        // Brand-new blank custom track!
+        editingCustomSlot_ = -1;
+        customPieces_.clear();
+        customValidated_ = false;
+        customAuthorSec_ = 0.0f;
+        syncActiveCustomSlotToTrack();
+    } else if (slotIdx >= 0 && slotIdx < static_cast<int>(savedCustomTracks_.size())) {
+        editingCustomSlot_ = slotIdx;
+        syncActiveCustomSlotToTrack();
+    } else if (editingCustomSlot_ < 0 && !savedCustomTracks_.empty() && customPieces_.empty()) {
+        editingCustomSlot_ = 0;
+        syncActiveCustomSlotToTrack();
+    }
+
     mode_ = AppMode::Editor;
     paused_ = false;
+    justValidatedCustom_ = false;
     currentTrackIdx_ = Track::kCustomTrackIdx;
     rebuildEditorTrack();
     edCamFreeMove_ = false;
@@ -414,7 +652,7 @@ void GameEngine::enterEditor() {
 }
 
 void GameEngine::rebuildEditorTrack() {
-    track_.buildTrack(Track::kCustomTrackIdx, &customPieces_);
+    track_.buildTrack(Track::kCustomTrackIdx, &customPieces_, customDraftName_.c_str());
     collision_.build(track_.collisionTris());
     car_.reset(track_.startSpawn());
     closurePlan_ = Track::evaluateCircuitClosure(customPieces_);
@@ -440,6 +678,7 @@ void GameEngine::restartRun() {
     physAccum_ = 0.0f;
     raceTimeSec_ = 0.0f;
     raceFinished_ = false;
+    justValidatedCustom_ = false;
     finishTimeSec_ = 0.0f;
     nextCheckpointIdx_ = 0;
     currentLap_ = 1;
@@ -504,12 +743,13 @@ void GameEngine::checkGateCrossings(const Vec3& prevPos, const Vec3& curPos) {
                 finishTimeSec_ = raceTimeSec_;
                 activeGhostRec_.finishRecording(finishTimeSec_, car_.position(), car_.orientation());
 
-                // Official Author Validation for Custom Editor Track!
+                // Official Author Validation & Auto-Save to "MIS PISTAS" for Custom Editor Tracks!
                 if (currentTrackIdx_ == Track::kCustomTrackIdx) {
                     if (!customValidated_ || finishTimeSec_ < customAuthorSec_) {
                         customValidated_ = true;
                         customAuthorSec_ = finishTimeSec_;
                         track_.setCustomAuthorTime(customAuthorSec_);
+                        justValidatedCustom_ = true;
                     }
                 }
 
@@ -524,11 +764,26 @@ void GameEngine::checkGateCrossings(const Vec3& prevPos, const Vec3& curPos) {
                 auto& bestMedal = bestMedalPerTrack_[static_cast<size_t>(currentTrackIdx_)];
                 if (earnedTier > bestMedal) bestMedal = earnedTier;
 
-                if (pbTime <= 0.0f || finishTimeSec_ < pbTime) {
+                bool newPb = (pbTime <= 0.0f || finishTimeSec_ < pbTime);
+                if (newPb) {
                     pbTime = finishTimeSec_;
                     pbSplits = currentSplits_;
                     pbGhosts_[static_cast<size_t>(currentTrackIdx_)] = activeGhostRec_;
-                    saveGhostToDisk(currentTrackIdx_);
+                    if (currentTrackIdx_ != Track::kCustomTrackIdx) {
+                        saveGhostToDisk(currentTrackIdx_);
+                    }
+                }
+
+                if (currentTrackIdx_ == Track::kCustomTrackIdx) {
+                    saveCustomTrackToDisk(true);
+                    if (editingCustomSlot_ >= 0 && editingCustomSlot_ < static_cast<int>(savedCustomTracks_.size())) {
+                        auto& ct = savedCustomTracks_[static_cast<size_t>(editingCustomSlot_)];
+                        if (newPb) {
+                            ct.pbGhost = activeGhostRec_;
+                            saveCustomSlotGhost(ct);
+                        }
+                        saveCustomTracksDb();
+                    }
                 }
                 saveRecordsToDisk();
 
@@ -653,10 +908,14 @@ void GameEngine::tickFrame() {
         renderer_.resize(width_, height_);
     }
 
-    // 1. Evaluate Input for current mode (Racing / TrackSelect / Editor)
+    // 1. Evaluate Input for current mode (MainMenu / Racing / TrackSelect / Editor)
     float virtH = 720.0f;
     float virtW = virtH * (static_cast<float>(width_) / static_cast<float>(height_));
-    DriveInput drive = hud_.evaluateInput(input_, virtW, virtH, mode_, autoGas_, steerMode_, paused_, raceFinished_);
+    bool hasCampProg = (campaignCompletedCount() > 0);
+    bool canNextCamp = campaignMode_ && (currentTrackIdx_ < Track::kOfficialTrackCount - 1);
+    DriveInput drive = hud_.evaluateInput(input_, virtW, virtH, mode_, autoGas_, steerMode_, paused_, raceFinished_,
+                                          trackSelectTab_, static_cast<int>(savedCustomTracks_.size()),
+                                          hasCampProg, canNextCamp);
     lastActiveSteer_ = drive.steer;
     input_.clearFrameEdges();
 
@@ -667,20 +926,57 @@ void GameEngine::tickFrame() {
         return;
     }
 
-    // Mode transitions
-    if (drive.openTrackSelectPressed) {
+    // Main Menu, Campaign & Track Selector transitions
+    if (drive.openMainMenuPressed) {
+        enterMainMenu();
+        triggerHaptic(12, 70);
+    } else if (drive.startCampaignPressed) {
+        campaignMode_ = true;
+        loadTrack(campaignNextTrackIdx());
+        triggerHaptic(18, 130);
+    } else if (drive.restartCampaignPressed) {
+        campaignMode_ = true;
+        loadTrack(0);
+        triggerHaptic(18, 130);
+    } else if (drive.nextCampaignTrackPressed) {
+        campaignMode_ = true;
+        int nextIdx = std::min(currentTrackIdx_ + 1, Track::kOfficialTrackCount - 1);
+        loadTrack(nextIdx);
+        triggerHaptic(18, 130);
+    } else if (drive.openTrackSelectPressed) {
+        trackSelectReturnMode_ = (mode_ == AppMode::MainMenu) ? AppMode::MainMenu : AppMode::Racing;
+        if (mode_ == AppMode::Editor) trackSelectTab_ = 1; // Return straight to MIS PISTAS from Editor!
         mode_ = AppMode::TrackSelect;
         paused_ = false;
         triggerHaptic(12, 70);
     } else if (drive.openEditorPressed) {
-        enterEditor();
+        enterEditor(-2);
         triggerHaptic(14, 90);
+    } else if (drive.newCustomTrackPressed) {
+        enterEditor(-1);
+        triggerHaptic(16, 110);
+    } else if (drive.editCustomTrackSlot >= 0) {
+        enterEditor(drive.editCustomTrackSlot);
+        triggerHaptic(14, 95);
+    } else if (drive.deleteCustomTrackSlot >= 0) {
+        deleteCustomTrackSlot(drive.deleteCustomTrackSlot);
+        triggerHaptic(16, 120);
+    } else if (drive.selectedCustomTrackSlot >= 0) {
+        loadCustomSlotForRace(drive.selectedCustomTrackSlot);
+        triggerHaptic(16, 110);
+    } else if (drive.trackSelectTab >= 0) {
+        trackSelectTab_ = drive.trackSelectTab;
+        triggerHaptic(10, 60);
     } else if (drive.closeOverlayPressed && mode_ == AppMode::TrackSelect) {
-        mode_ = AppMode::Racing;
+        mode_ = trackSelectReturnMode_;
         triggerHaptic(10, 60);
     } else if (drive.selectedTrackIndex >= 0) {
+        campaignMode_ = false;
         loadTrack(drive.selectedTrackIndex);
         triggerHaptic(16, 110);
+    } else if (mode_ == AppMode::MainMenu && drive.liveryCyclePressed) {
+        cycleUnlockedLivery();
+        triggerHaptic(14, 90);
     }
 
     // Level Editor actions
@@ -930,7 +1226,7 @@ void GameEngine::tickFrame() {
                        liveryIndex_);
 
     // Submit Holographic PB Ghost Car (fades smoothly when overlapping player car!)
-    const GhostRun& pbGhost = pbGhosts_[static_cast<size_t>(currentTrackIdx_)];
+    const GhostRun& pbGhost = activePbGhost();
     if (mode_ == AppMode::Racing && ghostEnabled_ && pbGhost.valid()) {
         Vec3 gPos;
         Quat gRot;
@@ -954,7 +1250,19 @@ void GameEngine::tickFrame() {
 
     float aspect = static_cast<float>(width_) / static_cast<float>(std::max(1, height_));
     SceneFrame sf;
-    if (mode_ == AppMode::Editor) {
+    if (mode_ == AppMode::MainMenu) {
+        // Cinematic slow orbit around the sunlit hypercar, framed on the right half of the screen!
+        float angle = totalTimeSec_ * 0.28f + 0.55f;
+        Vec3 carP = car_.position();
+        Vec3 orbitPos = carP + Vec3{std::sin(angle) * 6.4f, 1.95f + 0.25f * std::sin(totalTimeSec_ * 0.6f), std::cos(angle) * 6.4f};
+        Vec3 camRightMenu = normalize(cross(normalize(carP - orbitPos), Vec3{0, 1, 0}));
+        Vec3 lookTarget = carP + Vec3{0.0f, 0.72f, 0.0f} - camRightMenu * 1.45f; // Offset left so car sits gracefully on the right!
+        sf.view = Mat4::lookAt(orbitPos, lookTarget, {0, 1, 0});
+        sf.proj = Mat4::perspective(radians(44.0f), aspect, 0.3f, 900.0f);
+        sf.cameraPos = orbitPos;
+        sf.shadowFocusPos = carP;
+        sf.speedFactor = 0.0f;
+    } else if (mode_ == AppMode::Editor) {
         float cp = std::cos(edOrbitPitch_), sp = std::sin(edOrbitPitch_);
         Vec3 camPos = edCamFocus_ + Vec3{std::sin(edOrbitYaw_) * cp, sp, std::cos(edOrbitYaw_) * cp} * edOrbitDist_;
         sf.view = Mat4::lookAt(camPos, edCamFocus_, {0, 1, 0});
@@ -987,6 +1295,27 @@ void GameEngine::tickFrame() {
     hudState.bestTimeSec = bestTimePerTrack_[static_cast<size_t>(currentTrackIdx_)];
     hudState.bestTimePerTrack = bestTimePerTrack_;
     hudState.bestMedalPerTrack = bestMedalPerTrack_;
+    hudState.campaignMode = campaignMode_;
+    hudState.campaignCompletedCount = campaignCompletedCount();
+    hudState.campaignNextTrackIdx = campaignNextTrackIdx();
+    hudState.trackSelectFromMenu = (trackSelectReturnMode_ == AppMode::MainMenu);
+    hudState.trackSelectTab = trackSelectTab_;
+    hudState.savedCustomCount = std::min(static_cast<int>(savedCustomTracks_.size()), RaceHudState::kMaxSavedCustomTracks);
+    hudState.activeCustomSlot = editingCustomSlot_;
+    hudState.justValidatedCustom = justValidatedCustom_;
+    for (int i = 0; i < hudState.savedCustomCount; ++i) {
+        const auto& ct = savedCustomTracks_[static_cast<size_t>(i)];
+        auto& card = hudState.savedCustomCards[static_cast<size_t>(i)];
+        std::snprintf(card.name, sizeof(card.name), "%s", ct.name.c_str());
+        card.pieceCount = static_cast<int>(ct.pieces.size());
+        card.validated = ct.validated;
+        card.isClosed = false;
+        for (auto p : ct.pieces) {
+            if (p == EditorPieceType::CloseCircuit) { card.isClosed = true; break; }
+        }
+        card.bestTimeSec = ct.bestTimeSec;
+        card.bestMedal = ct.bestMedal;
+    }
     hudState.speedKmh = car_.speedKmh();
     hudState.rpmNorm = saturate((car_.rpm() - 1800.0f) / 7600.0f);
     hudState.gear = car_.gear();

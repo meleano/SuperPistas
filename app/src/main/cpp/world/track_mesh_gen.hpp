@@ -17,13 +17,16 @@ struct CircuitClosurePlan {
 
 class Track {
 public:
+    static constexpr int kOfficialTrackCount = 9;
     static constexpr int kTrackCount = 10;
     static constexpr int kCustomTrackIdx = 9;
 
     static TrackMeta metaForTrack(int index);
     static CircuitClosurePlan evaluateCircuitClosure(const std::vector<EditorPieceType>& customPieces);
 
-    void buildTrack(int trackIndex, const std::vector<EditorPieceType>* customPieces = nullptr);
+    void buildTrack(int trackIndex,
+                    const std::vector<EditorPieceType>* customPieces = nullptr,
+                    const char* customNameOverride = nullptr);
     void destroy();
     void submit(Renderer& renderer, float timeSec, int nextCheckpointIdx, bool showSnapCursor = false) const;
 
